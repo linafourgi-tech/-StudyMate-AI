@@ -1,0 +1,145 @@
+"""Regression tests: PDF text extraction must keep quotable, citable passages.
+
+They reproduce two slides of a real engineering-ethics lecture whose quizzes
+failed evidence validation: a two-column comparison table, and a slide longer
+than one passage whose sentence was split between two chunks.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+import pymupdf
+import pytest
+
+from src.personalization import Difficulty, QuizPlan
+from src.prompts import prepare_grounded_request
+from src.question_validator import _evidence_is_cited_quote, fill_missing_evidence, validate_quiz
+from src.quiz_generator import generate_quiz, make_quiz_schema
+from tests.test_llm_service import make_completion, make_service
+from ui.lecture import _passages, read_lecture
+
+RIGOUR = ["The thoroughness, consistency,", "and strictness in applying", "methods or standards."]
+ACCURACY = ["The degree to which results or", "statements are correct and free", "from error."]
+BODIES = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India",
+          "Juliett", "Kilo", "Lima"]
+STANDARDS = [
+    f"{n}. {name} Council develops and publishes standards for its sector, including guidance for "
+    f"design, testing, and safe operation of systems in that industry." for n, name in enumerate(BODIES, 1)
+] + ["13. ASME provides standards for mechanical engineering, including codes for boilers and "
+     "pressure vessels, piping, and mechanical systems."]
+
+
+def _table_slide(doc: pymupdf.Document) -> None:
+    """Two table columns, drawn column by column as PowerPoint exports them."""
+    page = doc.new_page()
+    page.insert_text((72, 60), "Accuracy vs. Rigour", fontsize=20)
+    for x, heading, lines in ((330, "Rigour", RIGOUR), (72, "Accuracy", ACCURACY)):
+        page.insert_text((x, 100), heading, fontsize=12)
+        for row, line in enumerate(lines):
+            page.insert_text((x, 120 + 15 * row), line, fontsize=10)
+
+
+def _long_slide(doc: pymupdf.Document) -> None:
+    page = doc.new_page()
+    page.insert_text((40, 40), "Engineering Standards", fontsize=16)
+    box = pymupdf.Rect(40, 60, 560, 800)
+    assert page.insert_textbox(box, " ".join(STANDARDS), fontsize=8) >= 0
+
+
+@pytest.fixture(scope="module")
+def lecture():
+    with pymupdf.open() as doc:
+        _table_slide(doc)
+        _long_slide(doc)
+        data = doc.tobytes()
+    return read_lecture("ethics.pdf", data)
+
+
+def _context(chunks):
+    return prepare_grounded_request(
+        "Generate a quiz.", list(chunks), "plan", response_format="json", on_overflow="error",
+    ).context
+
+
+def test_table_cells_stay_contiguous_instead_of_interleaving_columns(lecture):
+    table = lecture.chunks[0]
+
+    assert " ".join(RIGOUR) in table.text
+    assert " ".join(ACCURACY) in table.text
+    assert "The degree to which results or The thoroughness" not in table.text
+
+
+def test_table_cell_quote_is_accepted_but_a_cross_column_splice_is_not(lecture):
+    table = lecture.chunks[0]
+    context = _context([table])
+
+    assert _evidence_is_cited_quote(" ".join(RIGOUR), {table.chunk_id}, context)
+    assert not _evidence_is_cited_quote(
+        "The degree to which results or The thoroughness, consistency", {table.chunk_id}, context,
+    )
+
+
+def test_long_slide_is_split_into_passages_at_sentence_ends(lecture):
+    passages = [c for c in lecture.chunks if c.page == 2]
+
+    assert len(passages) > 1
+    assert all(len(c.text) <= 1100 and c.text.rstrip().endswith(".") for c in passages)
+    assert all(not re.search(r"\s\d+\.$", c.text) for c in passages)  # no stranded "7."
+    assert all(any(item in c.text for c in passages) for item in STANDARDS)
+
+
+def test_single_sentence_longer_than_a_passage_is_wrapped_at_word_boundaries():
+    sentence = " ".join(["word"] * 400) + "."
+
+    passages = _passages(f"Short opener. {sentence}", width=1100)
+
+    assert passages[0] == "Short opener."
+    assert all(len(p) <= 1100 for p in passages)
+    assert " ".join(passages[1:]) == sentence
+
+
+def test_quiz_on_table_and_long_slide_passes_with_verbatim_quotes(lecture):
+    table = lecture.chunks[0]
+    asme = next(c for c in lecture.chunks if STANDARDS[-1] in c.text)
+    topics = {table.topic: 1, asme.topic: 1} if table.topic != asme.topic else {table.topic: 2}
+    plan = QuizPlan(difficulty=Difficulty.MEDIUM, focus_topics=list(topics), num_questions=2,
+                    reason="Test plan", topic_allocation=topics)
+    questions = [
+        {"question_id": "q1", "topic": table.topic, "difficulty": "medium", "question_type": "short",
+         "question": f"How does the lecture define rigour? [{table.chunk_id}]", "options": [],
+         "correct_answer": "The thoroughness, consistency, and strictness in applying methods or standards",
+         "cited_chunks": [table.chunk_id],
+         "question_evidence": " ".join(RIGOUR), "answer_evidence": " ".join(RIGOUR)},
+        {"question_id": "q2", "topic": asme.topic, "difficulty": "medium", "question_type": "mcq",
+         "question": f"Which body provides codes for boilers and pressure vessels? [{asme.chunk_id}]",
+         "options": ["ASME", "IEEE", "ASTM", "ISO"], "correct_answer": "ASME",
+         "cited_chunks": [asme.chunk_id],
+         "question_evidence": STANDARDS[-1][4:], "answer_evidence": STANDARDS[-1][4:]},
+    ]
+    service, _, _ = make_service([make_completion(json.dumps({"questions": questions}))])
+
+    result = generate_quiz(plan, lecture.chunks, service=service, short_answer_count=1)
+
+    assert [q.question_id for q in result.questions] == ["q1", "q2"]
+
+
+def test_answer_outside_the_cited_passage_is_still_rejected(lecture):
+    """A sentence cut by the old chunker left 'ASME' in the uncited chunk; that must still fail."""
+    first, second = lecture.chunks[1], lecture.chunks[2]
+    plan = QuizPlan(difficulty=Difficulty.MEDIUM, focus_topics=[second.topic], num_questions=1,
+                    reason="Test plan", topic_allocation={second.topic: 1})
+    context = _context([first, second])
+    quiz = make_quiz_schema(plan)(questions=[{
+        "question_id": "q1", "topic": second.topic, "difficulty": "medium", "question_type": "short",
+        "question": f"Which council is listed first? [{second.chunk_id}]", "options": [],
+        "correct_answer": "Alpha Council", "cited_chunks": [second.chunk_id],
+        "question_evidence": STANDARDS[0][3:], "answer_evidence": STANDARDS[0][3:],
+    }])
+    assert STANDARDS[0] in first.text and STANDARDS[0] not in second.text
+
+    fill_missing_evidence(quiz, context)
+    codes = {issue.code for issue in validate_quiz(quiz, plan, context)}
+
+    assert "answer_evidence_not_cited" in codes

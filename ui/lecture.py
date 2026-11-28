@@ -19,6 +19,9 @@ from src.schemas import LectureChunk
 
 _pdf_access = Lock()
 _page_number = re.compile(r"(?:page\s+)?\d+(?:\s*/\s*\d+)?", re.I)
+_sentence_end = re.compile(r"(?<=[.!?])\s+")
+_list_marker = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]")
+_PASSAGE_CHARS = 1100
 
 
 class LectureInputError(ValueError):
@@ -63,6 +66,33 @@ def _page_sections(
     return parts, section
 
 
+def _passages(body: str, width: int = _PASSAGE_CHARS) -> list[str]:
+    """Split a section into passages of at most ``width`` characters at sentence ends.
+
+    A citation then covers whole sentences; only a sentence longer than
+    ``width`` is wrapped at word boundaries.
+    """
+    sentences: list[str] = []
+    for sentence in _sentence_end.split(body):
+        if sentences and _list_marker.fullmatch(sentences[-1]):
+            sentences[-1] = f"{sentences[-1]} {sentence}"  # keep "7." with its item
+        else:
+            sentences.append(sentence)
+    passages: list[str] = []
+    current = ""
+    for sentence in sentences:
+        pieces = textwrap.wrap(sentence, width=width, break_on_hyphens=False) if len(sentence) > width else [sentence]
+        for piece in pieces:
+            if current and len(current) + 1 + len(piece) > width:
+                passages.append(current)
+                current = piece
+            else:
+                current = f"{current} {piece}" if current else piece
+    if current:
+        passages.append(current)
+    return passages
+
+
 def read_lecture(
     filename: str, data: bytes, on_page: Callable[[int, int], None] | None = None,
 ) -> Lecture:
@@ -87,7 +117,9 @@ def read_lecture(
                     bookmarks[page_number].append(_clean_line(label))
             section = ""
             for number, page in enumerate(document, start=1):
-                raw = page.get_text("text", sort=True, flags=pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE)
+                # Content order keeps table cells and text columns intact; sorting
+                # by position interleaves side-by-side columns line by line.
+                raw = page.get_text("text", flags=pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE)
                 lines = [_clean_line(line) for line in raw.splitlines()]
                 lines = [line for line in lines if line and not _page_number.fullmatch(line)]
                 parts, section = _page_sections(lines, bookmarks[number], section, title or f"Page {number}")
@@ -95,7 +127,7 @@ def read_lecture(
                 for topic, body in parts:
                     if not any(char.isalnum() for char in body):
                         continue
-                    for passage in textwrap.wrap(body, width=1100, break_on_hyphens=False):
+                    for passage in _passages(body):
                         index += 1
                         chunks.append(LectureChunk(
                             chunk_id=f"p{number}-c{index}", text=passage, page=number,
