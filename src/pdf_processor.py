@@ -1,0 +1,405 @@
+"""PDF text extraction and cleaning (Role 2).
+
+Turns the bytes of a lecture PDF into clean, structured text that
+``src/text_chunker.py`` can split into ``LectureChunk`` objects.
+
+What it does
+------------
+* Reads every page with PyMuPDF, line by line, keeping each line's font size
+  and boldness (the chunker uses these to find headings and topics).
+* Groups lines into *blocks* (roughly paragraphs or bullets).
+* Repairs text: Unicode normalisation (ligatures), soft hyphens, words split
+  across lines ("recur-\\nsion" -> "recursion"), runs of whitespace.
+* Removes boilerplate: page numbers and headers/footers that repeat on many
+  pages (e.g. a course name printed on every slide).
+* Reports problems with a ``PDFProcessingError`` carrying a short ``reason``
+  code, so the UI can show a helpful message instead of crashing.
+
+Known limits (worth stating in the report)
+------------------------------------------
+* Scanned or image-only PDFs have no text layer. There is no OCR here, so
+  they raise ``PDFProcessingError(reason="no_text")``.
+* Tables are flattened to text, and multi-column pages are read in the
+  order the PDF stores them, which is not always the visual order.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from threading import Lock
+
+import pymupdf
+
+__all__ = [
+    "Block",
+    "Page",
+    "PDFProcessingError",
+    "ProcessedPDF",
+    "extract_pdf",
+    "is_heading",
+]
+
+# MuPDF documents are not thread-safe, and Streamlit runs sessions in threads.
+_pdf_access = Lock()
+
+_MARGIN_FRACTION = 0.12  # top/bottom share of the page where headers/footers live
+_BOILERPLATE_SHARE = 0.4  # a small margin line on >= 40 % of pages (and >= 3) is boilerplate
+_LARGE_SHARE = 0.8  # heading-sized margin text must be on >= 80 % of pages
+_PAGE_NUMBER = re.compile(
+    r"^(?:page\s*)?[-–—]?\s*\d{1,4}\s*[-–—]?(?:\s*(?:/|of)\s*\d{1,4})?$", re.IGNORECASE
+)
+_BULLET = re.compile(r"^(?:[•●◦▪▫■□‣·–—*-]\s|\(?\d{1,2}[.)]\s|\(?[a-zA-Z][.)]\s)")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+class PDFProcessingError(ValueError):
+    """A PDF could not be turned into text. ``reason`` is a stable code:
+
+    ``empty``, ``not_pdf``, ``locked``, ``corrupt`` or ``no_text``.
+    The message is written for the student and says how to recover.
+    """
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class Block:
+    """A paragraph, bullet or heading: consecutive lines of the same style."""
+
+    text: str
+    size: float  # font size in points (largest span on the first line)
+    bold: bool
+    lines: int
+    y0: float
+    y1: float
+    line_texts: tuple[str, ...] = ()  # the block's lines before they were joined
+
+
+@dataclass(frozen=True)
+class Page:
+    number: int  # 1-based
+    height: float
+    blocks: tuple[Block, ...]  # cleaned, boilerplate removed, in reading order
+
+
+@dataclass(frozen=True)
+class ProcessedPDF:
+    filename: str
+    title: str  # PDF metadata title, else the file name without extension
+    page_count: int
+    pages: tuple[Page, ...]  # every page, including ones without text
+    bookmarks: dict[int, tuple[str, ...]]  # page number -> outline labels
+    body_size: float  # typical body-text font size
+    removed_boilerplate: tuple[str, ...]  # example texts that were dropped
+    sha256: str  # hash of the file bytes
+
+    @property
+    def text_pages(self) -> int:
+        """Number of pages that kept any text."""
+        return sum(1 for page in self.pages if page.blocks)
+
+
+# --------------------------------------------------------------------------- #
+# Text cleaning
+# --------------------------------------------------------------------------- #
+def _clean_text(text: str) -> str:
+    text = unicodedata.normalize("NFKC", text).replace("\xad", "")
+    text = _CONTROL.sub(" ", text)
+    return " ".join(text.split())
+
+
+def _join_lines(lines: list[str]) -> str:
+    """Join the lines of one paragraph, repairing words hyphenated at line ends."""
+    out = ""
+    for line in lines:
+        if not out:
+            out = line
+        elif out.endswith("-") and len(out) > 1 and out[-2].isalpha() and line[:1].islower():
+            out = out[:-1] + line  # "recur-" + "sion" -> "recursion"
+        else:
+            out = f"{out} {line}"
+    return out
+
+
+def _normalise_key(text: str) -> str:
+    """Key used to spot text repeated on many pages ("Page 3" == "Page 7")."""
+    return re.sub(r"\d+", "#", text.casefold()).strip()
+
+
+# --------------------------------------------------------------------------- #
+# Reading one page
+# --------------------------------------------------------------------------- #
+@dataclass
+class _Line:
+    text: str
+    size: float
+    bold: bool
+    y0: float
+    y1: float
+    block_no: int
+
+
+def _read_lines(page: pymupdf.Page, sort: bool) -> list[_Line]:
+    data = page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT, sort=sort)
+    lines: list[_Line] = []
+    for block_no, block in enumerate(data.get("blocks", [])):
+        if block.get("type") != 0:  # 0 = text, 1 = image
+            continue
+        for line in block.get("lines", []):
+            spans = [s for s in line.get("spans", []) if s.get("text", "").strip()]
+            if not spans:
+                continue
+            text = _clean_text("".join(s["text"] for s in spans))
+            if not text:
+                continue
+            total = sum(len(s["text"]) for s in spans)
+            bold_chars = sum(
+                len(s["text"])
+                for s in spans
+                if s.get("flags", 0) & 16 or "bold" in s.get("font", "").casefold()
+            )
+            _, y0, _, y1 = line["bbox"]
+            lines.append(
+                _Line(
+                    text=text,
+                    size=round(max(s["size"] for s in spans), 1),
+                    bold=bold_chars * 2 >= total,
+                    y0=y0,
+                    y1=y1,
+                    block_no=block_no,
+                )
+            )
+    return lines
+
+
+def _label_key(text: str) -> str:
+    return " ".join(text.casefold().split())
+
+
+def _group_lines(lines: list[_Line], standalone: frozenset[str] = frozenset()) -> list[Block]:
+    """Group lines into blocks: a new block starts when the style, the layout
+    block or the vertical spacing changes, or when a bullet begins.
+
+    A line whose text is in ``standalone`` (the page's bookmark labels, as
+    ``_label_key`` strings) always forms a block of its own, so a heading that
+    has the same style as the body text is still separated from it."""
+    blocks: list[Block] = []
+    group: list[_Line] = []
+
+    def flush() -> None:
+        if not group:
+            return
+        first = group[0]
+        blocks.append(
+            Block(
+                text=_join_lines([ln.text for ln in group]),
+                size=first.size,
+                bold=first.bold,
+                lines=len(group),
+                y0=first.y0,
+                y1=group[-1].y1,
+                line_texts=tuple(ln.text for ln in group),
+            )
+        )
+        group.clear()
+
+    for line in lines:
+        if _label_key(line.text) in standalone:
+            flush()
+            group.append(line)
+            flush()
+            continue
+        if group:
+            prev = group[-1]
+            new_block = (
+                line.block_no != prev.block_no
+                or abs(line.size - prev.size) > 0.5
+                or line.bold != prev.bold
+                or line.y0 - prev.y1 > 0.6 * prev.size
+                or bool(_BULLET.match(line.text))
+            )
+            if new_block:
+                flush()
+        group.append(line)
+    flush()
+    return blocks
+
+
+# --------------------------------------------------------------------------- #
+# Boilerplate removal
+# --------------------------------------------------------------------------- #
+def _in_margin(block: Block, height: float) -> bool:
+    return block.y1 <= height * _MARGIN_FRACTION or block.y0 >= height * (1 - _MARGIN_FRACTION)
+
+
+def _drop_boilerplate(
+    pages: list[tuple[float, list[Block]]],
+) -> tuple[list[list[Block]], tuple[str, ...]]:
+    """Remove page numbers and margin text repeated on many pages.
+
+    Small margin text (a running header or footer) is removed when it repeats
+    on 40 % of the pages. Text as large as a heading is a slide title more
+    often than a header, so it is removed only if it is on 80 % of the pages.
+    """
+    count = len(pages)
+    body = _body_size(pages)
+    seen: Counter[str] = Counter()
+    large: set[str] = set()
+    for height, blocks in pages:
+        margin_blocks = [b for b in blocks if _in_margin(b, height)]
+        seen.update({_normalise_key(b.text) for b in margin_blocks})
+        large.update(_normalise_key(b.text) for b in margin_blocks if body and b.size >= body * 1.15)
+    repeated = {
+        key
+        for key, n in seen.items()
+        if count >= 3 and n >= max(3, math.ceil((_LARGE_SHARE if key in large else _BOILERPLATE_SHARE) * count))
+    }
+
+    kept: list[list[Block]] = []
+    removed: dict[str, str] = {}
+    for height, blocks in pages:
+        page_blocks: list[Block] = []
+        for block in blocks:
+            margin = _in_margin(block, height)
+            if margin and _PAGE_NUMBER.match(block.text):
+                continue
+            key = _normalise_key(block.text)
+            if margin and key in repeated:
+                removed.setdefault(key, block.text)
+                continue
+            page_blocks.append(block)
+        kept.append(page_blocks)
+    return kept, tuple(removed.values())
+
+
+def _body_size(pages: list[tuple[float, list[Block]]]) -> float:
+    """Font size that carries the most characters (the body text size).
+
+    Text in the page margins is ignored (a leftover header or footer is not
+    body text) and ties go to the smaller size, so that a heading with as many
+    characters as its body text is not mistaken for the body.
+    """
+    chars: Counter[float] = Counter()
+    for height, blocks in pages:
+        for block in blocks:
+            if not _in_margin(block, height):
+                chars[block.size] += len(block.text)
+    if not chars:  # only margin text: use all of it
+        for _height, blocks in pages:
+            for block in blocks:
+                chars[block.size] += len(block.text)
+    if not chars:
+        return 0.0
+    return max(chars, key=lambda size: (chars[size], -size))
+
+
+# --------------------------------------------------------------------------- #
+# Headings
+# --------------------------------------------------------------------------- #
+def is_heading(block: Block, body_size: float) -> bool:
+    """Is this block a heading, judged by size, boldness and shape?
+
+    A heading is short, has no sentence-ending full stop, contains letters,
+    and is either clearly larger than the body text or bold.
+    """
+    text = block.text.strip()
+    if block.lines > 2 or not text or len(text) > 100 or len(text.split()) > 14:
+        return False
+    if not any(ch.isalpha() for ch in text) or _PAGE_NUMBER.match(text):
+        return False
+    if text.endswith((".", ",", ";", "?", "!")) or _BULLET.match(text):
+        return False
+    if body_size <= 0:
+        return False
+    if block.size >= body_size * 1.15:
+        return True
+    return block.bold and block.lines == 1 and len(text) <= 70 and block.size >= body_size * 0.98
+
+
+# --------------------------------------------------------------------------- #
+# Public entry point
+# --------------------------------------------------------------------------- #
+def extract_pdf(
+    source: str | Path | bytes,
+    filename: str | None = None,
+    *,
+    sort_blocks: bool = False,
+) -> ProcessedPDF:
+    """Read and clean a lecture PDF.
+
+    ``source`` is a file path or the raw bytes of an upload. ``filename`` is
+    used for display and citations (defaults to the path's name). Raises
+    ``PDFProcessingError`` for empty, non-PDF, locked, corrupt or text-less
+    (scanned) files.
+    """
+    if isinstance(source, (str, Path)):
+        path = Path(source)
+        try:
+            data = path.read_bytes()
+        except OSError as exc:
+            raise PDFProcessingError("corrupt", f"The file {path.name} could not be opened.") from exc
+        filename = filename or path.name
+    else:
+        data = bytes(source)
+    filename = Path((filename or "lecture.pdf").replace("\\", "/")).name or "lecture.pdf"
+
+    if not data:
+        raise PDFProcessingError("empty", "This file is empty. Choose a PDF that contains lecture text.")
+    if not data.lstrip()[:1024].startswith(b"%PDF"):
+        raise PDFProcessingError(
+            "not_pdf", "This file could not be read as a PDF. Export a fresh PDF and try again."
+        )
+
+    raw_pages: list[tuple[int, float, list[Block]]] = []
+    bookmarks: dict[int, list[str]] = {}
+    try:
+        with _pdf_access, pymupdf.open(stream=data, filetype="pdf") as document:
+            if document.needs_pass:
+                raise PDFProcessingError("locked", "This PDF is locked. Upload an unlocked copy.")
+            page_count = len(document)
+            metadata_title = _clean_text((document.metadata or {}).get("title") or "")
+            for _level, label, page_number in document.get_toc():
+                label = _clean_text(label)
+                if page_number > 0 and label:
+                    bookmarks.setdefault(page_number, []).append(label)
+            for number, page in enumerate(document, start=1):
+                standalone = frozenset(_label_key(label) for label in bookmarks.get(number, ()))
+                blocks = _group_lines(_read_lines(page, sort_blocks), standalone)
+                raw_pages.append((number, page.rect.height, blocks))
+    except PDFProcessingError:
+        raise
+    except (pymupdf.FileDataError, pymupdf.EmptyFileError, RuntimeError, ValueError) as exc:
+        raise PDFProcessingError(
+            "corrupt", "This PDF could not be read. Export a fresh PDF and upload it again."
+        ) from exc
+
+    cleaned, removed = _drop_boilerplate([(height, blocks) for _n, height, blocks in raw_pages])
+    pages = tuple(
+        Page(number=number, height=height, blocks=tuple(blocks))
+        for (number, height, _), blocks in zip(raw_pages, cleaned)
+    )
+    if not any(page.blocks for page in pages):
+        raise PDFProcessingError(
+            "no_text",
+            "No selectable lecture text was found. For scanned slides, run text recognition "
+            "(OCR) and upload the searchable PDF.",
+        )
+    title = metadata_title or _clean_text(Path(filename).stem.replace("_", " ")) or "Lecture"
+    return ProcessedPDF(
+        filename=filename,
+        title=title,
+        page_count=page_count,
+        pages=pages,
+        bookmarks={n: tuple(labels) for n, labels in bookmarks.items()},
+        body_size=_body_size([(p.height, list(p.blocks)) for p in pages]),
+        removed_boilerplate=removed,
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
