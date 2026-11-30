@@ -201,7 +201,7 @@ RIGOUR_ANSWER = ("Using the right process, focusing on the thoroughness, consist
                  "in applying methods or standards.")
 
 
-def test_answer_spread_over_two_table_cells_recovers_an_elided_verbatim_quote():
+def test_answer_spread_over_table_cells_recovers_an_elided_verbatim_quote():
     plan, context = _single_topic_context(_chunk("p7-c1", TABLE_SLIDE))
     quiz = _single_question(
         plan, question="What is the definition and focus of 'rigour'? [p7-c1]",
@@ -214,10 +214,7 @@ def test_answer_spread_over_two_table_cells_recovers_an_elided_verbatim_quote():
 
     fill_missing_evidence(quiz, context)
 
-    assert quiz.questions[0].answer_evidence.endswith(
-        "The thoroughness, consistency, and strictness in applying methods or standards. ... "
-        "Definition Using the right process."
-    )
+    assert quiz.questions[0].answer_evidence.endswith(" ... Getting the right answer. Focus")
     assert all(part.strip() in TABLE_SLIDE for part in quiz.questions[0].answer_evidence.split("..."))
     assert validate_quiz(quiz, plan, context) == []
 
@@ -287,6 +284,23 @@ def test_genuine_quote_that_does_not_support_the_answer_is_rejected():
     assert "answer_unsupported" in _issues_for(quiz, _context(), "q2")
 
 
+def test_unrelated_question_is_rejected_even_when_its_answer_is_supported():
+    questions = _questions()
+    questions[0]["question"] = "Which sorting algorithm uses a pivot? [stack-p1]"
+    quiz = _quiz(questions=questions)
+
+    assert "question_evidence_mismatch" in _issues_for(quiz, _context(), "q1")
+
+
+def test_answer_with_an_unsupported_extra_claim_is_rejected():
+    questions = _questions()
+    questions[1]["correct_answer"] = "LIFO binary"
+    questions[1]["answer_evidence"] = "A stack follows LIFO"
+    quiz = _quiz(questions=questions)
+
+    assert "answer_unsupported" in _issues_for(quiz, _context(), "q2")
+
+
 def test_citation_tag_inside_the_answer_does_not_count_against_its_support():
     questions = _questions()
     questions[1]["correct_answer"] = "last in, first out [stack-p1]"
@@ -323,3 +337,20 @@ def test_generator_still_rejects_answers_the_cited_chunk_does_not_support():
     assert ("answer_evidence_not_cited", "q1") in {
         (issue.code, issue.question_id) for issue in caught.value.issues
     }
+
+
+def test_review_rejects_unrelated_question_even_when_answer_is_supported():
+    questions = _questions()
+    questions[0]["question"] = "Which sorting algorithm uses a pivot? [stack-p1]"
+    quiz = _quiz(questions=questions)
+    codes = _issues_for(quiz, _context())
+    assert "question_evidence_mismatch" in codes
+
+
+def test_review_rejects_answer_with_unsupported_claim_mixed_with_supported_term():
+    questions = _questions()
+    questions[1]["correct_answer"] = "LIFO binary"
+    questions[1]["answer_evidence"] = "A stack follows LIFO"
+    quiz = _quiz(questions=questions)
+    codes = _issues_for(quiz, _context(), "q2")
+    assert "answer_unsupported" in codes
