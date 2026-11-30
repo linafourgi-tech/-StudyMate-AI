@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from itertools import combinations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -19,6 +20,15 @@ _STOPWORDS = {
     "into", "is", "it", "of", "on", "or", "the", "to", "what", "when",
     "which", "who", "why", "with", "does", "do", "did", "this", "that",
     "these", "those", "according", "lecture", "material", "provided",
+}
+_TERM_ALIASES = {
+    "newest": {"last", "latest"},
+    "latest": {"last", "newest"},
+    "recently": {"last", "newest", "latest"},
+    "element": {"item"},
+    "item": {"element"},
+    "focusing": {"focus"},
+    "focus": {"focusing"},
 }
 _MIN_QUOTE_WORDS = 2
 # Han and kana scripts are written without spaces, so each character is a word.
@@ -48,7 +58,8 @@ def _meaningful_tokens(value: str) -> set[str]:
         token[:-1] for token in tuple(tokens)
         if len(token) > 4 and token.endswith("s") and not token.endswith("ss")
     )
-    return tokens - _STOPWORDS
+    tokens = tokens - _STOPWORDS
+    return tokens | {alias for token in tokens for alias in _TERM_ALIASES.get(token, ())}
 
 
 def _strip_citation_tags(text: str, context: LectureContext) -> str:
@@ -141,36 +152,37 @@ def _evidence_is_cited_quote(evidence: str, cited_ids: set[str], context: Lectur
     return any(contains_parts(passage) for passage in _source_passages(sources, context))
 
 
-def _answer_has_evidence(answer: str, evidence: str, minimum: float = 0.5) -> bool:
-    """Require at least ``minimum`` of the meaningful answer terms to occur in the evidence.
+def _answer_has_evidence(answer: str, evidence: str, minimum: float = 1.0) -> bool:
+    """Require every meaningful answer term to occur in or be equivalent to the evidence.
 
     Word order is not compared: an answer may list facts in a different order
     than the lecture (for example the cells of a table row).
     """
-    answer_tokens = set(_words(answer))
     evidence_words = _words(evidence)
-    evidence_tokens = set(evidence_words)
-    if "lifo" in answer_tokens:
-        return "lifo" in evidence_tokens or "last in first out" in " ".join(evidence_words)
-    if "fifo" in answer_tokens:
-        return "fifo" in evidence_tokens or "first in first out" in " ".join(evidence_words)
+    evidence_terms = _meaningful_tokens(evidence)
+    if "lifo" in evidence_terms:
+        evidence_terms.update({"last", "first", "out", "order"})
+    if "fifo" in evidence_terms:
+        evidence_terms.update({"first", "out", "order"})
     answer_words = [token for token in _words(answer) if token not in _STOPWORDS]
     if not answer_words:
         return False
-    evidence_terms = evidence_tokens | _meaningful_tokens(evidence)
-    matched = sum(1 for token in answer_words if token in evidence_terms)
+    matched = sum(
+        1 for token in answer_words
+        if token in evidence_terms or any(alias in evidence_terms for alias in _TERM_ALIASES.get(token, ()))
+        or (token == "lifo" and ("last in first out" in " ".join(evidence_words)))
+        or (token == "fifo" and ("first in first out" in " ".join(evidence_words)))
+    )
     return matched / len(answer_words) >= minimum
 
 
 def _sentence_supports_answer(answer: str, sentence: str) -> bool:
-    """Stricter support test for choosing evidence on the model's behalf.
+    """Strict support test for choosing evidence on the model's behalf.
 
-    A sentence that merely shares one common word (such as ``Council``) with a
-    two-word answer passes the validation threshold, so recovery requires every
-    term of a short answer and most terms of a longer one.
+    Recovery requires every meaningful answer term, with only explicit aliases
+    and acronym expansions counted as equivalent.
     """
-    terms = [token for token in _words(answer) if token not in _STOPWORDS]
-    return _answer_has_evidence(answer, sentence, 1.0 if len(terms) <= 3 else 0.75)
+    return _answer_has_evidence(answer, sentence, 1.0)
 
 
 def _sentences(text: str) -> list[str]:
@@ -192,20 +204,29 @@ def _closest(candidates: Sequence[str], attempt: str, target: set[str]) -> str |
 
 
 def _elided_support(answer: str, by_source: Sequence[Sequence[str]]) -> list[str]:
-    """Two verbatim sentences of one chunk, in source order, that together support the answer.
+    """Two or three verbatim sentences of one chunk, in source order, that support the answer.
 
     Tables and side-by-side columns put one answer's parts in separate cells.
-    The parts are joined with an ellipsis so the excerpt shows the omission,
-    and must meet the same strict support test as a single sentence.
+    The parts are joined with ellipses so the excerpt shows the omissions, and
+    must meet the same strict support test as a single sentence.
     """
-    return [
-        f"{first} ... {second}"
-        for group in by_source
-        for index, first in enumerate(group)
-        for second in group[index + 1:]
-        if len(_words(first)) >= _MIN_QUOTE_WORDS and len(_words(second)) >= _MIN_QUOTE_WORDS
-        and _sentence_supports_answer(answer, f"{first} {second}")
-    ]
+    recovered: list[str] = []
+    for group in by_source:
+        candidates = [sentence for sentence in group if len(_words(sentence)) >= _MIN_QUOTE_WORDS]
+        # PDF text extraction often puts a table heading or row label on a
+        # separate one-word line. Keep that label attached to its preceding
+        # source text so it can be cited as part of a meaningful excerpt.
+        candidates.extend(
+            f"{sentence} {following}"
+            for sentence, following in zip(group, group[1:])
+            if len(_words(following)) == 1
+            and len(_words(sentence)) >= _MIN_QUOTE_WORDS
+        )
+        for size in (2, 3):
+            for parts in combinations(candidates, size):
+                if _sentence_supports_answer(answer, " ".join(parts)):
+                    recovered.append(" ... ".join(parts))
+    return recovered
 
 
 def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
@@ -243,17 +264,13 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
                 repaired.append(f"{getattr(question, 'question_id', '?')}:answer")
 
         question_evidence = str(getattr(question, "question_evidence", "") or "")
-        if not _evidence_is_cited_quote(question_evidence, cited, context):
-            prompt_tokens = _meaningful_tokens(re.sub(r"\[[^\]]+\]", " ", str(getattr(question, "question", ""))))
+        prompt_tokens = _meaningful_tokens(re.sub(
+            r"\[[^\]]+\]", " ", str(getattr(question, "question", ""))
+        ))
+        if (not _evidence_is_cited_quote(question_evidence, cited, context)
+                or not (prompt_tokens & _meaningful_tokens(question_evidence))):
             related = [s for s in sentences if prompt_tokens & _meaningful_tokens(s)]
             best = _closest(related, question_evidence, prompt_tokens)
-            if best is None:
-                # A paraphrased question shares no words with its source; the
-                # cited sentence that supports its answer is then its evidence.
-                answer_evidence = str(getattr(question, "answer_evidence", "") or "")
-                if (_evidence_is_cited_quote(answer_evidence, cited, context)
-                        and _answer_has_evidence(answer, answer_evidence)):
-                    best = answer_evidence
             if best is not None:
                 setattr(question, "question_evidence", best)
                 repaired.append(f"{getattr(question, 'question_id', '?')}:question")
@@ -404,12 +421,14 @@ def validate_quiz(
                 "question_evidence_not_cited",
                 "Question evidence must quote one of the cited lecture chunks.", question_id,
             ))
-        elif not (_meaningful_tokens(question_evidence) & _meaningful_tokens(
-            re.sub(r"\[[^\]]+\]", " ", str(q.question))
-        )) and not _answer_has_evidence(correct_answer, answer_evidence):
+        elif not any(
+            _meaningful_tokens(re.sub(r"\[[^\]]+\]", " ", str(q.question)))
+            & _meaningful_tokens(source.text)
+            for source in _cited_sources(set(cited_chunks), context)
+        ):
             issues.append(QuizValidationIssue(
                 "question_evidence_mismatch",
-                "Question wording and correct answer are not supported by their cited evidence.", question_id,
+                "Question wording is not supported by its cited lecture chunk.", question_id,
             ))
 
         if not answer_evidence:
