@@ -81,6 +81,8 @@ class Block:
     y0: float
     y1: float
     line_texts: tuple[str, ...] = ()  # the block's lines before they were joined
+    x0: float = 0.0
+    x1: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -145,6 +147,8 @@ class _Line:
     y0: float
     y1: float
     block_no: int
+    x0: float = 0.0
+    x1: float = 0.0
 
 
 def _read_lines(page: pymupdf.Page, sort: bool) -> list[_Line]:
@@ -166,7 +170,7 @@ def _read_lines(page: pymupdf.Page, sort: bool) -> list[_Line]:
                 for s in spans
                 if s.get("flags", 0) & 16 or "bold" in s.get("font", "").casefold()
             )
-            _, y0, _, y1 = line["bbox"]
+            x0, y0, x1, y1 = line["bbox"]
             lines.append(
                 _Line(
                     text=text,
@@ -175,9 +179,33 @@ def _read_lines(page: pymupdf.Page, sort: bool) -> list[_Line]:
                     y0=y0,
                     y1=y1,
                     block_no=block_no,
+                    x0=x0,
+                    x1=x1,
                 )
             )
     return lines
+
+
+# Names that PowerPoint / LibreOffice give to slides that have no title: not real topics.
+_PLACEHOLDER_LABEL = re.compile(r"^\s*(?:slide|page|folie|diapositiva|slayt|sayfa)\s*\d*\s*$|^\s*untitled\b.*$", re.I)
+_BARE_NUMBER = re.compile(r"(?:page\s+)?\d{1,4}(?:\s*/\s*\d{1,4})?", re.IGNORECASE)
+
+
+def _drop_number_rows(lines: list[_Line]) -> list[_Line]:
+    """Drop a bare number (slide number, step badge) when nothing but bare
+    numbers shares its row. A number beside a label ("Alpha   12") stays."""
+
+    def bare(line: _Line) -> bool:
+        return bool(_BARE_NUMBER.fullmatch(line.text))
+
+    def same_row(a: _Line, b: _Line) -> bool:
+        return a.y0 < b.y1 and b.y0 < a.y1
+
+    return [
+        line
+        for line in lines
+        if not (bare(line) and all(bare(o) for o in lines if o is not line and same_row(line, o)))
+    ]
 
 
 def _label_key(text: str) -> str:
@@ -207,6 +235,8 @@ def _group_lines(lines: list[_Line], standalone: frozenset[str] = frozenset()) -
                 y0=first.y0,
                 y1=group[-1].y1,
                 line_texts=tuple(ln.text for ln in group),
+                x0=min(ln.x0 for ln in group),
+                x1=max(ln.x1 for ln in group),
             )
         )
         group.clear()
@@ -304,18 +334,44 @@ def _body_size(pages: list[tuple[float, list[Block]]]) -> float:
 # --------------------------------------------------------------------------- #
 # Headings
 # --------------------------------------------------------------------------- #
+_MONTHS = (
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|"
+    r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
+    r"ocak|şubat|mart|nisan|mayıs|haziran|temmuz|ağustos|eylül|ekim|kasım|aralık"
+)
+_DAYS = r"mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+# Text that is lecture metadata, not a topic: dates, terms, people, contact details.
+_NOT_A_TOPIC = re.compile(
+    r"^(?:"
+    r"(?:(?:" + _DAYS + r")[,.]?\s+)?\d{1,4}[./\-]\d{1,2}[./\-]\d{1,4}"  # 12.11.2026, 2026-11-12
+    r"|(?:(?:" + _DAYS + r")[,.]?\s+)?(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:" + _MONTHS + r")\.?,?"
+    r"(?:\s+\d{1,2}(?:st|nd|rd|th)?)?(?:,?\s+\d{4})?"  # 12 November 2026, Nov 12, 2026, November 2026
+    r"|(?:fall|spring|summer|winter|autumn|güz|bahar)\s+(?:semester\s+)?\d{4}(?:\s*[-/]\s*\d{2,4})?"
+    r"|\d{4}\s*[-/–]\s*\d{2,4}(?:\s+(?:academic\s+year|fall|spring|semester))?"
+    r"|(?:(?:assoc(?:iate)?|asst|assist(?:ant)?)\.?\s+)?(?:prof|dr|doç|öğr|ögr)\b\.?.*"  # Dr. X, Prof. Dr. Y
+    r"|(?:presented|prepared|taught|written)\s+by\b.*"
+    r"|(?:instructor|lecturer|presenter|speaker|teacher|professor|author|date|course|semester|term|"
+    r"department|faculty)\s*:.*"
+    r"|.*(?:@|https?://|www\.).*"
+    r"|slide\s+\d+(?:\s*(?:/|of)\s*\d+)?"
+    r")$",
+    re.IGNORECASE,
+)
+
+
 def is_heading(block: Block, body_size: float) -> bool:
     """Is this block a heading, judged by size, boldness and shape?
 
-    A heading is short, has no sentence-ending full stop, contains letters,
+    A heading is short, does not end like a sentence (full stop, comma, semicolon),
+    contains letters, is not a date, term, person or contact line,
     and is either clearly larger than the body text or bold.
     """
     text = block.text.strip()
-    if block.lines > 2 or not text or len(text) > 100 or len(text.split()) > 14:
+    if block.lines > 3 or not text or len(text) > 100 or len(text.split()) > 14:
         return False
-    if not any(ch.isalpha() for ch in text) or _PAGE_NUMBER.match(text):
+    if not any(ch.isalpha() for ch in text) or _PAGE_NUMBER.match(text) or _NOT_A_TOPIC.match(text):
         return False
-    if text.endswith((".", ",", ";", "?", "!")) or _BULLET.match(text):
+    if text.endswith((".", ",", ";")) or _BULLET.match(text):
         return False
     if body_size <= 0:
         return False
@@ -368,11 +424,11 @@ def extract_pdf(
             metadata_title = _clean_text((document.metadata or {}).get("title") or "")
             for _level, label, page_number in document.get_toc():
                 label = _clean_text(label)
-                if page_number > 0 and label:
+                if page_number > 0 and label and not _PLACEHOLDER_LABEL.match(label):
                     bookmarks.setdefault(page_number, []).append(label)
             for number, page in enumerate(document, start=1):
                 standalone = frozenset(_label_key(label) for label in bookmarks.get(number, ()))
-                blocks = _group_lines(_read_lines(page, sort_blocks), standalone)
+                blocks = _group_lines(_drop_number_rows(_read_lines(page, sort_blocks)), standalone)
                 raw_pages.append((number, page.rect.height, blocks))
     except PDFProcessingError:
         raise

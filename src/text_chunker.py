@@ -7,23 +7,31 @@ source file name and page number (needed for citations).
 
 How topics are chosen
 ---------------------
-1. Headings found by font size or boldness (``is_heading``) start a new topic.
-   The topic stays the same until the next heading, even across pages.
-   Marks such as "(cont.)" are removed so a continued slide keeps its topic.
-2. PDF bookmarks (the outline) are used when a page has one that no heading
-   on that page matches.
-3. Text before the first heading gets the document title as its topic.
-4. If the PDF has no headings and no bookmarks at all, pages are grouped
+1. A topic is a page's *title*: the largest heading-like text on the page.
+   Smaller headings on the same page (table column labels, sub-headings) stay
+   inside the section as ordinary text, so one slide is one topic. A title that
+   wraps over several text boxes is joined back together. Dates, terms,
+   lecturer names, e-mail addresses and slide numbers are never titles
+   (see ``is_heading``).
+2. The topic stays the same until the next title, even across pages. Marks such
+   as "(cont.)" are removed so a continued slide keeps its topic.
+3. PDF bookmarks (the outline) also start topics. Text on a page that has
+   bookmarks belongs to the nearest bookmarked heading above it, even when the
+   PDF draws the heading after its text.
+4. Text before the first title gets the document title as its topic.
+5. If the PDF has no headings and no bookmarks at all, pages are grouped
    (``pages_per_topic`` at a time) so personalization still has topics.
 
 How text is split
 -----------------
-Chunks never cross a page or a topic. Paragraphs are packed into chunks of at
-most ``max_chars`` characters; a paragraph that is too long is split at
-sentence boundaries. When a section needs several chunks, each new chunk
-starts with the last sentence of the previous one (``overlap_chars``) so an
-idea cut at a boundary is still whole in one chunk. The heading text is put at
-the start of the section's first chunk, which also helps retrieval.
+Chunks never cross a page or a topic, and never cut a sentence: paragraphs are
+packed into chunks of at most ``max_chars`` characters, and a paragraph that is
+too long is split at sentence ends (a list number such as "7." always stays with
+its item). Whole-sentence chunks keep every quotable statement inside one chunk,
+which the quiz evidence check needs. ``overlap_chars`` can repeat the end of the
+previous chunk at the start of the next one; it is off by default because
+repeated text makes a citation ambiguous. The title is placed at the start of
+the section's first chunk, which also helps retrieval.
 """
 
 from __future__ import annotations
@@ -31,21 +39,30 @@ from __future__ import annotations
 import re
 import textwrap
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 from .pdf_processor import Block, Page, ProcessedPDF, extract_pdf, is_heading
 from .schemas import LectureChunk
 
-__all__ = ["chunk_lecture", "chunk_pdf"]
+__all__ = ["chunk_lecture", "chunk_pdf", "split_passages"]
 
 MAX_TOPIC_CHARS = 90
+DEFAULT_MAX_CHARS = 1100  # the passage size the app was already built around
 _CONTINUED = re.compile(r"\s*[\(\[]?\s*(?:cont(?:inued|'d|\.)?)\s*[\)\]]?\s*$", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
+_LEADING_GLYPH = re.compile(r"^[+\u2022\u25cf\u25aa\u25a0*\u00b7\u2013\u2014-]+\s*")  # "+ Chapter 10", "* Heading"
+_LABEL_NUMBER = re.compile(r"\d+(?:[.\-]\d+)*[a-z]?")
+_LABEL_START = re.compile(r"(?:table|figure|fig\.|tablo|şekil)\s+\d", re.I)
+_LABEL_WORD = re.compile(r"(?:table|figure|fig\.|tablo|şekil)", re.I)
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+_LIST_MARKER = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]")
+_TRAILING_MARKER = re.compile(r"\s(\(?\d{1,3}[.)])$")
 
 
 def _clean_heading(text: str) -> str:
     """Topic name from heading text: no trailing colon or '(cont.)', bounded length."""
-    cleaned = _CONTINUED.sub("", " ".join(text.split())).rstrip(":").strip()
+    text = _LEADING_GLYPH.sub("", " ".join(text.split()))
+    cleaned = _CONTINUED.sub("", text).rstrip(":").strip()
     cleaned = cleaned or " ".join(text.split())
     if len(cleaned) > MAX_TOPIC_CHARS:
         cleaned = cleaned[:MAX_TOPIC_CHARS].rsplit(" ", 1)[0].rstrip() or cleaned[:MAX_TOPIC_CHARS]
@@ -59,13 +76,35 @@ def _key(text: str) -> str:
 # --------------------------------------------------------------------------- #
 # Splitting text
 # --------------------------------------------------------------------------- #
+def _sentences(paragraph: str) -> list[str]:
+    """Sentences of a paragraph, with list numbers kept on their own item.
+
+    "... industry. 7. Golf Council ..." would split into "...industry.", "7."
+    and "Golf Council ...". The number is joined to the item that follows it.
+    An item without end punctuation leaves the next number stuck to its end
+    ("... logbook 15."): that number is moved to the front of the next item.
+    """
+    sentences: list[str] = []
+    for sentence in _SENTENCE_END.split(paragraph):
+        if sentences and _LIST_MARKER.fullmatch(sentences[-1]):
+            sentences[-1] = f"{sentences[-1]} {sentence}"
+        else:
+            sentences.append(sentence)
+    for index in range(len(sentences) - 1):
+        marker = _TRAILING_MARKER.search(sentences[index])
+        if marker:
+            sentences[index] = sentences[index][: marker.start()]
+            sentences[index + 1] = f"{marker.group(1)} {sentences[index + 1]}"
+    return sentences
+
+
 def _split_long(paragraph: str, max_chars: int) -> list[str]:
-    """Cut a paragraph longer than ``max_chars`` at sentence (then word) boundaries."""
+    """Cut a paragraph longer than ``max_chars`` at sentence (then word) ends."""
     if len(paragraph) <= max_chars:
         return [paragraph]
     pieces: list[str] = []
     current = ""
-    for sentence in _SENTENCE_END.split(paragraph):
+    for sentence in _sentences(paragraph):
         if len(sentence) > max_chars:
             if current:
                 pieces.append(current)
@@ -83,6 +122,11 @@ def _split_long(paragraph: str, max_chars: int) -> list[str]:
     return pieces
 
 
+def split_passages(text: str, width: int = DEFAULT_MAX_CHARS) -> list[str]:
+    """Split ``text`` into passages of at most ``width`` characters at sentence ends."""
+    return _split_long(text, width)
+
+
 def _overlap_tail(text: str, overlap_chars: int) -> str:
     """The end of ``text`` (up to ``overlap_chars``), starting at a sentence or word start."""
     if overlap_chars <= 0 or len(text) <= overlap_chars:
@@ -96,14 +140,14 @@ def _overlap_tail(text: str, overlap_chars: int) -> str:
 
 
 def _pack(pieces: list[str], max_chars: int, overlap_chars: int) -> list[str]:
-    """Greedily pack pieces (one per line) into chunks of at most ``max_chars``."""
+    """Greedily pack pieces into chunks of at most ``max_chars`` characters."""
     chunks: list[str] = []
     current: list[str] = []
     size = 0
     for piece in pieces:
         added = len(piece) + (1 if current else 0)
         if current and size + added > max_chars:
-            text = "\n".join(current)
+            text = " ".join(current)
             chunks.append(text)
             tail = _overlap_tail(text, overlap_chars)
             current, size = [], 0
@@ -113,7 +157,7 @@ def _pack(pieces: list[str], max_chars: int, overlap_chars: int) -> list[str]:
         current.append(piece)
         size += added
     if current:
-        chunks.append("\n".join(current))
+        chunks.append(" ".join(current))
     return chunks
 
 
@@ -171,23 +215,91 @@ def _page_title_mode(pdf: ProcessedPDF) -> bool:
     return len(pages) >= 2 and titled >= _TITLE_MIN_SHARE * len(pages)
 
 
-def _page_items(
-    pdf: ProcessedPDF, page: Page, title_mode: bool
-) -> list[tuple[bool, str]]:
-    """The page's blocks as ``(is_heading, text)``, in reading order."""
+@dataclass
+class _Item:
+    text: str
+    block: Block
+    heading: bool = False  # starts a new topic
+    bookmark: bool = False  # the text is a bookmark label of this page
+
+
+def _page_items(pdf: ProcessedPDF, page: Page, title_mode: bool) -> list[tuple[bool, str]]:
+    """The page's blocks as ``(is_heading, text)``, in reading order.
+
+    Only the largest heading-like text on a page is a topic heading; smaller
+    headings stay as text. Consecutive heading blocks of the same style that
+    touch each other are one title wrapped over several text boxes and are
+    joined. A page's bookmarked headings take the text below them (see module
+    docstring).
+    """
     labels = {_key(label) for label in pdf.bookmarks.get(page.number, ())}
-    items: list[tuple[bool, str]] = []
-    for index, block in enumerate(page.blocks):
-        text = block.text
-        if is_heading(block, pdf.body_size) or _key(text) in labels:
-            items.append((True, text))
+    blocks = page.blocks
+    marked = [_key(b.text) in labels or _key(_clean_heading(b.text)) in labels for b in blocks]
+    headings = [is_heading(b, pdf.body_size) for b in blocks]
+    top = max((b.size for b, h, m in zip(blocks, headings, marked) if h or m), default=0.0)
+
+    items: list[_Item] = []
+    for index, block in enumerate(blocks):
+        previous = items[-1] if items else None
+        same_style = (
+            previous is not None
+            and previous.heading
+            and not previous.bookmark
+            and abs(previous.block.size - block.size) <= 0.5
+            and previous.block.bold == block.bold
+        )
+        if same_style and _LABEL_WORD.fullmatch(previous.text) and _LABEL_NUMBER.fullmatch(block.text):
+            previous.text = f"{previous.text} {block.text}"  # "Table" / "12.9" in separate boxes
+            previous.block = block
+            continue
+        topic_level = marked[index] or (headings[index] and block.size >= top - 0.5)
+        if topic_level:
+            gap = block.y0 - previous.block.y1 if previous is not None else 0.0
+            loose = _LABEL_START.match(previous.text) if previous is not None else None
+            if same_style and not marked[index] and gap <= (1.6 if loose else 0.4) * block.size:
+                previous.text = f"{previous.text} {block.text}"  # the title wrapped into another box
+                previous.block = block
+                continue
+            items.append(_Item(block.text, block, heading=True, bookmark=marked[index]))
         elif title_mode and index == 0 and (split := _title_line(block)):
-            items.append((True, split[0]))
+            items.append(_Item(split[0], block, heading=True))
             if split[1]:
-                items.append((False, split[1]))
+                items.append(_Item(split[1], block))
         else:
-            items.append((False, text))
-    return items
+            items.append(_Item(block.text, block))
+
+    anchors = [i for i, item in enumerate(items) if item.bookmark]
+    if anchors:
+        items = _group_under_bookmarks(items, anchors)
+    return [(item.heading, item.text) for item in items]
+
+
+def _group_under_bookmarks(items: list[_Item], anchors: list[int]) -> list[_Item]:
+    """Order items so that each bookmarked heading is followed by the text it owns.
+
+    The owner of a block is the nearest bookmarked heading above it (in its own
+    column if there is one). Some PDFs draw a heading after the text it
+    introduces, so the order in the file cannot be trusted.
+    """
+
+    def owner(item: _Item) -> int | None:
+        box = item.block
+        above = [a for a in anchors if items[a].block.y0 <= box.y0 + 1]
+        in_column = [a for a in above if items[a].block.x0 < box.x1 and box.x0 < items[a].block.x1]
+        return max(in_column or above, key=lambda a: items[a].block.y0, default=None)
+
+    owned: dict[int, list[_Item]] = {a: [] for a in anchors}
+    preamble: list[_Item] = []
+    for index, item in enumerate(items):
+        if index in owned:
+            continue
+        target = owner(item)
+        (preamble if target is None else owned[target]).append(item)
+    ordered = list(preamble)
+    for anchor in sorted(anchors, key=lambda a: (items[a].block.y0, items[a].block.x0)):
+        ordered.append(items[anchor])
+        ordered.extend(owned[anchor])
+    return ordered
 
 
 def _sections(
@@ -236,8 +348,8 @@ def chunk_pdf(
     pdf: ProcessedPDF,
     lecture_id: str | None = None,
     *,
-    max_chars: int = 900,
-    overlap_chars: int = 120,
+    max_chars: int = DEFAULT_MAX_CHARS,
+    overlap_chars: int = 0,
     pages_per_topic: int = 5,
     id_prefix: str = "",
 ) -> list[LectureChunk]:

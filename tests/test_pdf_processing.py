@@ -40,8 +40,8 @@ def make_pdf(
     toc: list[list] | None = None,
     title: str | None = None,
 ) -> bytes:
-    """Build a PDF. Each page is a list of ("h" | "p" | "b", text) items:
-    heading, paragraph or bullet."""
+    """Build a PDF. Each page is a list of (kind, text) items: "h" heading, "p" paragraph,
+    "b" bullet, "t<size>" or "T<size>" a plain or bold line of that point size."""
     doc = pymupdf.open()
     for number, items in enumerate(pages, start=1):
         page = doc.new_page()  # A4: 595 x 842
@@ -52,6 +52,10 @@ def make_pdf(
             if kind == "h":
                 page.insert_text((72, y), text, fontsize=22, fontname="hebo")
                 y += 40
+            elif kind[0] in "tT" and kind[1:].isdigit():  # t20 = plain 20 pt line, T20 = bold
+                size = int(kind[1:])
+                page.insert_text((72, y), text, fontsize=size, fontname="hebo" if kind[0] == "T" else "helv")
+                y += size * 1.25
             elif kind == "b":
                 page.insert_text((72, y), "\u2022 " + text, fontsize=11)
                 y += 18
@@ -161,12 +165,15 @@ class TestHeadings:
     def test_larger_text_is_a_heading(self):
         assert is_heading(self.block("Hash Tables", size=22), body_size=11)
 
+    def test_question_title_is_a_heading(self):
+        assert is_heading(self.block("Why do we need hashing?", size=22), body_size=11)
+
     def test_bold_short_line_is_a_heading(self):
         assert is_heading(self.block("Collision handling", bold=True), body_size=11)
 
     @pytest.mark.parametrize(
         "text",
-        ["This is a sentence that ends with a full stop.", "12", "Why do we need this?", "\u2022 a bullet"],
+        ["This is a sentence that ends with a full stop.", "12", "\u2022 a bullet"],
     )
     def test_sentences_numbers_and_bullets_are_not_headings(self, text):
         assert not is_heading(self.block(text, size=22), body_size=11)
@@ -349,3 +356,104 @@ class TestOptions:
     def test_errors_propagate_from_extraction(self):
         with pytest.raises(PDFProcessingError):
             chunk_lecture(b"")
+
+
+class TestLectureMetadata:
+    """Dates, lecturer names and split titles must not become topics (team review, 1 Dec)."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "12.11.2026", "2026-11-12", "12 November 2026", "November 12, 2026", "Nov 2026",
+            "Monday, 12 November", "Fall 2026", "2026-2027", "Dr. Alper Öner", "Prof. Dr. Ahmet Yılmaz",
+            "Assoc. Prof. Dr. Ali Veli", "Lecturer: John Smith", "Presented by Ali", "alper.oner@istinye.edu.tr",
+            "https://istinye.edu.tr", "Slide 4",
+        ],
+    )
+    def test_metadata_is_never_a_heading(self, text):
+        block = Block(text=text, size=24, bold=True, lines=1, y0=100, y1=130)
+        assert not is_heading(block, body_size=11)
+
+    @pytest.mark.parametrize(
+        "text",
+        ["By the numbers", "Teacher training methods", "Doc strings", "Speaker recognition", "Professional ethics",
+         "Course design patterns", "Date structures overview", "Binary Search Trees"],
+    )
+    def test_topics_that_only_resemble_metadata_stay_headings(self, text):
+        block = Block(text=text, size=24, bold=False, lines=1, y0=100, y1=130)
+        assert is_heading(block, body_size=11)
+
+    def test_title_slide_topic_is_the_title_not_the_date_or_lecturer(self):
+        data = make_pdf(
+            [
+                [("t24", "Introduction to Large Language Models"), ("t30", "12 November 2026"),
+                 ("t20", "Dr. Alper Öner"), ("t18", "Fall 2026"), ("p", "Welcome to the course.")],
+                [("h", "How Models Predict Text"), ("p", "A model predicts the next token.")],
+            ]
+        )
+        chunks = chunk_lecture(data, filename="llm.pdf")
+        assert [c.topic for c in chunks] == ["Introduction to Large Language Models", "How Models Predict Text"]
+
+    def test_date_on_every_slide_is_not_the_topic(self):
+        pages = [[("t22", "12.11.2026"), ("h", title), ("p", f"Body text about {title}.")]
+                 for title in ("Stacks", "Queues", "Hash Tables")]
+        assert lecture_topics(chunk_lecture(make_pdf(pages))) == ["Stacks", "Queues", "Hash Tables"]
+
+    def test_lecturer_name_and_date_in_the_footer_are_removed(self):
+        pages = [[("h", title), ("p", f"Body text about {title}.")] for title in ("Stacks", "Queues", "Hash Tables")]
+        doc = pymupdf.open(stream=make_pdf(pages), filetype="pdf")
+        for page in doc:
+            page.insert_text((72, 810), "Dr. Alper Öner  |  12.11.2026", fontsize=9)
+        chunks = chunk_lecture(doc.tobytes())
+        assert not any("Alper" in c.text for c in chunks)
+
+    def test_title_wrapped_over_two_text_boxes_is_one_topic(self):
+        data = make_pdf([[("T26", "Introduction to Large"), ("T26", "Language Models"), ("p", "A model predicts the next token from the words before it, again and again, until the answer is complete.")]])
+        (chunk,) = chunk_lecture(data)
+        assert chunk.topic == "Introduction to Large Language Models"
+        assert chunk.text.startswith("Introduction to Large Language Models")
+
+    def test_title_wrapped_over_two_lines_in_one_text_box_is_one_topic(self):
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 90), "Introduction to Large\nLanguage Models", fontsize=26, fontname="hebo")
+        page.insert_textbox(pymupdf.Rect(72, 170, 520, 300), "A model predicts the next token from the words before it, again and again, until the answer is complete.", fontsize=11)
+        (chunk,) = chunk_lecture(doc.tobytes())
+        assert chunk.topic == "Introduction to Large Language Models"
+
+    def test_sub_headings_stay_inside_the_slide(self):
+        data = make_pdf([[("h", "Stacks"), ("T14", "Definition"), ("p", "Last in, first out."),
+                          ("T14", "Example"), ("p", "Undo history in an editor.")]])
+        (chunk,) = chunk_lecture(data)
+        assert chunk.topic == "Stacks"
+        assert "Definition" in chunk.text and "Example" in chunk.text
+
+    def test_slide_title_written_as_a_question(self):
+        data = make_pdf([[("h", "Why Do We Need Hashing?"), ("p", "Hashing gives fast lookups.")]])
+        assert [c.topic for c in chunk_lecture(data)] == ["Why Do We Need Hashing?"]
+
+
+class TestRealLectureFindings:
+    """Problems found by running the pipeline on the Stallings chapter slides (1 Dec)."""
+
+    def test_plus_bullet_before_a_slide_title_is_dropped(self):
+        data = make_pdf([[("h", "+ Integer Representation"), ("p", "Numbers are stored as bits.")]])
+        assert [c.topic for c in chunk_lecture(data)] == ["Integer Representation"]
+
+    def test_bold_fragment_below_the_title_is_not_a_topic(self):
+        data = make_pdf([[("h", "Direct Addressing"), ("p", "Address field contains the operand address."),
+                          ("T18", "only one"), ("p", "memory reference and no special calculation.")]])
+        topics = {c.topic for c in chunk_lecture(data)}
+        assert topics == {"Direct Addressing"}
+
+    @pytest.mark.parametrize("label", ["Slide 4", "Slide 45", "Page 2", "Untitled", "Slayt 3"])
+    def test_placeholder_bookmarks_are_ignored(self, label):
+        doc = pymupdf.open(stream=make_pdf([[("h", "Stacks"), ("p", "Last in, first out.")]]), filetype="pdf")
+        doc.set_toc([[1, label, 1]])
+        pdf = extract_pdf(doc.tobytes())
+        assert pdf.bookmarks == {}
+        assert [c.topic for c in chunk_lecture(doc.tobytes())] == ["Stacks"]
+
+    def test_table_label_and_number_in_separate_boxes_are_one_title(self):
+        data = make_pdf([[("T32", "Table"), ("T32", "12.9"), ("p", "x86 condition codes for conditional jumps.")]])
+        assert [c.topic for c in chunk_lecture(data)] == ["Table 12.9"]
