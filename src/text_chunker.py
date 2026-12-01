@@ -42,7 +42,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from .pdf_processor import Block, Page, ProcessedPDF, extract_pdf, is_heading
+from .pdf_processor import Block, Page, ProcessedPDF, extract_pdf, is_heading, strip_dates
 from .schemas import LectureChunk
 
 __all__ = ["chunk_lecture", "chunk_pdf", "split_passages"]
@@ -54,6 +54,10 @@ _LEADING_GLYPH = re.compile(r"^[+\u2022\u25cf\u25aa\u25a0*\u00b7\u2013\u2014-]+\
 _LABEL_NUMBER = re.compile(r"\d+(?:[.\-]\d+)*[a-z]?")
 _LABEL_START = re.compile(r"(?:table|figure|fig\.|tablo|şekil)\s+\d", re.I)
 _LABEL_WORD = re.compile(r"(?:table|figure|fig\.|tablo|şekil)", re.I)
+_EDITION = re.compile(r"\s+\d{1,2}(?:st|nd|rd|th)(?:\s+edition|\s+ed\.?)?$", re.I)
+_CHAPTER_LABEL = re.compile(r"(?:chapter|unit|part|week|lecture|ders|b\u00f6l\u00fcm)\s*\d+", re.I)
+_NAME_LINE = re.compile(r"[A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc][\w'.-]+(?: [A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc][\w'.-]+){1,2}")
+_NAME_STOP = {"and", "of", "the", "to", "for", "in", "on", "with", "a", "an", "vs"}
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _LIST_MARKER = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]")
 _TRAILING_MARKER = re.compile(r"\s(\(?\d{1,3}[.)])$")
@@ -61,8 +65,8 @@ _TRAILING_MARKER = re.compile(r"\s(\(?\d{1,3}[.)])$")
 
 def _clean_heading(text: str) -> str:
     """Topic name from heading text: no trailing colon or '(cont.)', bounded length."""
-    text = _LEADING_GLYPH.sub("", " ".join(text.split()))
-    cleaned = _CONTINUED.sub("", text).rstrip(":").strip()
+    text = strip_dates(_LEADING_GLYPH.sub("", " ".join(text.split())))
+    cleaned = _EDITION.sub("", _CONTINUED.sub("", text)).rstrip(":").strip()
     cleaned = cleaned or " ".join(text.split())
     if len(cleaned) > MAX_TOPIC_CHARS:
         cleaned = cleaned[:MAX_TOPIC_CHARS].rsplit(" ", 1)[0].rstrip() or cleaned[:MAX_TOPIC_CHARS]
@@ -215,6 +219,23 @@ def _page_title_mode(pdf: ProcessedPDF) -> bool:
     return len(pages) >= 2 and titled >= _TITLE_MIN_SHARE * len(pages)
 
 
+def _author_lines(page: Page) -> set[str]:
+    """Person-name lines at the top of a cover block ("William Stallings" over the title).
+
+    Only the first line of a block of three or more lines counts, and only on the
+    first page, so a two-word title such as "Operating Systems" is not removed.
+    """
+    names: set[str] = set()
+    if page.number != 1:
+        return names
+    for block in page.blocks:
+        lines = block.line_texts
+        if len(lines) >= 3 and _NAME_LINE.fullmatch(lines[0]):
+            if not any(word.lower() in _NAME_STOP for word in lines[0].split()):
+                names.add(lines[0])
+    return names
+
+
 @dataclass
 class _Item:
     text: str
@@ -250,6 +271,16 @@ def _page_items(pdf: ProcessedPDF, page: Page, title_mode: bool) -> list[tuple[b
         )
         if same_style and _LABEL_WORD.fullmatch(previous.text) and _LABEL_NUMBER.fullmatch(block.text):
             previous.text = f"{previous.text} {block.text}"  # "Table" / "12.9" in separate boxes
+            previous.block = block
+            continue
+        if (
+            previous is not None
+            and previous.heading
+            and not marked[index]
+            and headings[index]
+            and _CHAPTER_LABEL.fullmatch(previous.text.lstrip("+\u2022* ").strip())
+        ):  # "Chapter 10" over "Computer Arithmetic": the chapter's subject is part of the title
+            previous.text = f"{previous.text} {block.text}"
             previous.block = block
             continue
         topic_level = marked[index] or (headings[index] and block.size >= top - 0.5)
@@ -302,6 +333,13 @@ def _group_under_bookmarks(items: list[_Item], anchors: list[int]) -> list[_Item
     return ordered
 
 
+def _drop_author(text: str, authors: set[str]) -> str:
+    for name in authors:
+        if text.startswith(name + " "):
+            return text[len(name) :].strip()
+    return text
+
+
 def _sections(
     pdf: ProcessedPDF, pages_per_topic: int
 ) -> Iterator[tuple[Page, str, str | None, list[str]]]:
@@ -320,11 +358,14 @@ def _sections(
             continue
 
         items = _page_items(pdf, page, title_mode)
+        authors = _author_lines(page)
+        if authors:
+            items = [(h, _drop_author(t, authors) if h else t) for h, t in items]
         labels = {_key(label): label for label in pdf.bookmarks.get(page.number, ())}
         on_page = {_key(_clean_heading(text)) for is_head, text in items if is_head}
         unmatched = [label for key, label in labels.items() if key not in on_page]
         if unmatched:  # a bookmark with no matching heading text on this page
-            topic = _clean_heading(unmatched[0])
+            topic = _clean_heading(_drop_author(unmatched[0], authors))
 
         heading: str | None = None
         paragraphs: list[str] = []

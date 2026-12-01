@@ -12,6 +12,7 @@ import pymupdf
 import pytest
 
 from src.pdf_processor import (
+    strip_dates,
     Block,
     PDFProcessingError,
     _clean_text,
@@ -315,10 +316,10 @@ class TestSplitting:
         assert [(c.page, c.topic) for c in chunks] == [(2, "Trees")]
 
     def test_subtitle_under_a_heading_is_kept_as_text(self):
-        data = make_pdf([[("h", "Chapter 3"), ("h", "Binary trees"), ("p", "Content here.")]])
+        data = make_pdf([[("h", "Binary trees"), ("h", "Introduction"), ("p", "Content here.")]])
         (chunk,) = chunk_lecture(data)
-        assert chunk.topic == "Chapter 3"
-        assert "Binary trees" in chunk.text
+        assert chunk.topic == "Binary trees"
+        assert "Introduction" in chunk.text
 
 
 class TestTopicFallbacks:
@@ -457,3 +458,44 @@ class TestRealLectureFindings:
     def test_table_label_and_number_in_separate_boxes_are_one_title(self):
         data = make_pdf([[("T32", "Table"), ("T32", "12.9"), ("p", "x86 condition codes for conditional jumps.")]])
         assert [c.topic for c in chunk_lecture(data)] == ["Table 12.9"]
+
+
+class TestDatesAndCoverSlides:
+    """Lina's review: dates, lecturer and author names, bare chapter numbers must not be topics."""
+
+    @pytest.mark.parametrize(
+        "title, expected",
+        [
+            ("Week 3 - 12.11.2026", "Week 3"),
+            ("Stacks (12 November 2026)", "Stacks"),
+            ("Fall 2026 | Hash Tables", "Hash Tables"),
+            ("Binary Trees, Nov 2026", "Binary Trees"),
+            ("Lecture 5: Sorting 2026-11-12", "Lecture 5: Sorting"),
+            ("IEEE 754-2008", "IEEE 754-2008"),
+            ("Moore's Law 1965", "Moore's Law 1965"),
+        ],
+    )
+    def test_dates_inside_a_title_are_removed(self, title, expected):
+        assert strip_dates(title) == expected
+
+    def test_topic_with_a_date_in_it_is_stored_without_the_date(self):
+        data = make_pdf([[("h", "Stacks - 12.11.2026"), ("p", "Last in, first out.")]])
+        assert [c.topic for c in chunk_lecture(data)] == ["Stacks"]
+
+    def test_date_only_bookmark_is_not_a_topic(self):
+        doc = pymupdf.open(stream=make_pdf([[("h", "Stacks"), ("p", "Last in, first out.")]]), filetype="pdf")
+        doc.set_toc([[1, "12 November 2026", 1]])
+        assert [c.topic for c in chunk_lecture(doc.tobytes())] == ["Stacks"]
+
+    def test_chapter_number_is_joined_with_the_chapter_subject(self):
+        data = make_pdf([[("T30", "+ Chapter 10"), ("T24", "Computer Arithmetic"),
+                          ("p", "This chapter covers integer and floating point arithmetic in the ALU.")]])
+        assert [c.topic for c in chunk_lecture(data)] == ["Chapter 10 Computer Arithmetic"]
+
+    def test_author_line_on_the_cover_is_not_part_of_the_topic(self):
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 120), "Computer Organization\nand Architecture\n10th Edition", fontsize=14)
+        page.insert_text((72, 80), "William Stallings", fontsize=14)
+        data = doc.tobytes()
+        assert "Stallings" not in " ".join(c.topic for c in chunk_lecture(data))

@@ -359,6 +359,27 @@ _NOT_A_TOPIC = re.compile(
 )
 
 
+# A full date inside longer text ("Week 3 - 12.11.2026"). Bare years stay: "IEEE 754-2008".
+_DATE_INLINE = re.compile(
+    r"\(?\b(?:"
+    r"(?:(?:" + _DAYS + r")[,.]?\s+)?\d{1,4}[./]\d{1,2}[./]\d{2,4}"
+    r"|\d{4}-\d{1,2}-\d{1,2}"
+    r"|(?:(?:" + _DAYS + r")[,.]?\s+)?(?:\d{1,2}(?:st|nd|rd|th)?\s+)?(?:" + _MONTHS + r")\.?,?"
+    r"(?:\s+\d{1,2}(?:st|nd|rd|th)?)?,?\s+\d{4}"
+    r"|(?:fall|spring|summer|winter|autumn|güz|bahar)\s+(?:semester\s+)?\d{4}(?:\s*[-/]\s*\d{2,4})?"
+    r")\b\)?",
+    re.IGNORECASE,
+)
+
+
+def strip_dates(text: str) -> str:
+    """Remove dates and term names from a title; tidy the separators left behind."""
+    cleaned = _DATE_INLINE.sub(" ", text)
+    cleaned = re.sub(r"\s*[|,;:\u2013\u2014-]\s*(?=[|,;:\u2013\u2014-]|$)", " ", cleaned)
+    cleaned = re.sub(r"^\s*[|,;:\u2013\u2014-]\s*", "", cleaned)
+    return " ".join(cleaned.split()) or text
+
+
 def is_heading(block: Block, body_size: float) -> bool:
     """Is this block a heading, judged by size, boldness and shape?
 
@@ -424,7 +445,7 @@ def extract_pdf(
             metadata_title = _clean_text((document.metadata or {}).get("title") or "")
             for _level, label, page_number in document.get_toc():
                 label = _clean_text(label)
-                if page_number > 0 and label and not _PLACEHOLDER_LABEL.match(label):
+                if page_number > 0 and label and not _PLACEHOLDER_LABEL.match(label) and not _NOT_A_TOPIC.match(label):
                     bookmarks.setdefault(page_number, []).append(label)
             for number, page in enumerate(document, start=1):
                 standalone = frozenset(_label_key(label) for label in bookmarks.get(number, ()))
