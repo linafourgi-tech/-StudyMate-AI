@@ -191,21 +191,39 @@ _PLACEHOLDER_LABEL = re.compile(r"^\s*(?:slide|page|folie|diapositiva|slayt|sayf
 _BARE_NUMBER = re.compile(r"(?:page\s+)?\d{1,4}(?:\s*/\s*\d{1,4})?", re.IGNORECASE)
 
 
-def _drop_number_rows(lines: list[_Line]) -> list[_Line]:
-    """Drop a bare number (slide number, step badge) when nothing but bare
-    numbers shares its row. A number beside a label ("Alpha   12") stays."""
+def _column_gaps(row: list[_Line]) -> list[tuple[float, float]]:
+    ordered = sorted(row, key=lambda line: line.x0)
+    return [(left.x1, right.x0) for left, right in zip(ordered, ordered[1:])]
 
-    def bare(line: _Line) -> bool:
-        return bool(_BARE_NUMBER.fullmatch(line.text))
 
-    def same_row(a: _Line, b: _Line) -> bool:
-        return a.y0 < b.y1 and b.y0 < a.y1
+def _drop_number_rows(lines: list[_Line], height: float) -> list[_Line]:
+    """Keep numeric table cells in content order while filtering slide numbers and badges."""
+    labels = [line for line in lines if not _BARE_NUMBER.fullmatch(line.text)]
 
-    return [
-        line
-        for line in lines
-        if not (bare(line) and all(bare(o) for o in lines if o is not line and same_row(line, o)))
-    ]
+    def row_at(line: _Line) -> list[_Line]:
+        return [other for other in lines if other.y0 < line.y1 and line.y0 < other.y1]
+
+    def keep(line: _Line) -> bool:
+        if not _BARE_NUMBER.fullmatch(line.text):
+            return True
+        row = row_at(line)
+        if any(not _BARE_NUMBER.fullmatch(cell.text) for cell in row):
+            return True
+        if len(row) < 2 or _in_margin(line, height):
+            return False
+        above = (label for label in labels if label.y1 <= line.y0 + 1)
+        nearest = max(above, key=lambda label: label.y1, default=None)
+        if nearest is None:
+            return False
+        # Right-aligned numbers can share columns with left-aligned headers
+        # even when their text boxes never touch. Match the gaps in order.
+        header_gaps = iter(_column_gaps(row_at(nearest)))
+        for left, right in _column_gaps(row):
+            if not any(max(left, start) < min(right, end) for start, end in header_gaps):
+                return False
+        return True
+
+    return [line for line in lines if keep(line)]
 
 
 def _label_key(text: str) -> str:
@@ -266,7 +284,7 @@ def _group_lines(lines: list[_Line], standalone: frozenset[str] = frozenset()) -
 # --------------------------------------------------------------------------- #
 # Boilerplate removal
 # --------------------------------------------------------------------------- #
-def _in_margin(block: Block, height: float) -> bool:
+def _in_margin(block: Block | _Line, height: float) -> bool:
     return block.y1 <= height * _MARGIN_FRACTION or block.y0 >= height * (1 - _MARGIN_FRACTION)
 
 
@@ -449,7 +467,8 @@ def extract_pdf(
                     bookmarks.setdefault(page_number, []).append(label)
             for number, page in enumerate(document, start=1):
                 standalone = frozenset(_label_key(label) for label in bookmarks.get(number, ()))
-                blocks = _group_lines(_drop_number_rows(_read_lines(page, sort_blocks)), standalone)
+                lines = _drop_number_rows(_read_lines(page, sort_blocks), page.rect.height)
+                blocks = _group_lines(lines, standalone)
                 raw_pages.append((number, page.rect.height, blocks))
     except PDFProcessingError:
         raise
