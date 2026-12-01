@@ -60,7 +60,8 @@ _NAME_LINE = re.compile(r"[A-Z\u00c7\u011e\u0130\u00d6\u015e\u00dc][\w'.-]+(?: [
 _NAME_STOP = {"and", "of", "the", "to", "for", "in", "on", "with", "a", "an", "vs"}
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 _LIST_MARKER = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]")
-_TRAILING_MARKER = re.compile(r"\s(\(?\d{1,3}[.)])$")
+_ITEM_LINE_BREAK = re.compile(r"\r?\n[ \t]*(?=" + _LIST_MARKER.pattern + r"\s)")
+_NUMBERED_MARKER = re.compile(r"(?<!\S)\(?(\d{1,3})[.)](?=\s)")
 
 
 def _clean_heading(text: str) -> str:
@@ -80,25 +81,35 @@ def _key(text: str) -> str:
 # --------------------------------------------------------------------------- #
 # Splitting text
 # --------------------------------------------------------------------------- #
-def _sentences(paragraph: str) -> list[str]:
-    """Sentences of a paragraph, with list numbers kept on their own item.
+def _inline_items(text: str, width: int) -> list[str]:
+    """Recover consecutive list items when a PDF has flattened the whole list onto one line."""
+    if not _NUMBERED_MARKER.match(text):
+        return [text]
+    markers = list(_NUMBERED_MARKER.finditer(text))
+    if len(markers) < 2 or any(int(b[1]) != int(a[1]) + 1 for a, b in zip(markers, markers[1:])):
+        return [text]
+    if len(markers) == 2:
+        # With only two numbers this could be a numbered statement ending in a
+        # quantity. Keep that sentence whole whenever it fits in a passage.
+        first_body = text[markers[0].end():markers[1].start()].strip()
+        if markers[1].end() <= width or _SENTENCE_END.search(first_body):
+            return [text]
+    starts = [marker.start() for marker in markers] + [len(text)]
+    return [text[start:end].strip() for start, end in zip(starts, starts[1:])]
 
-    "... industry. 7. Golf Council ..." would split into "...industry.", "7."
-    and "Golf Council ...". The number is joined to the item that follows it.
-    An item without end punctuation leaves the next number stuck to its end
-    ("... logbook 15."): that number is moved to the front of the next item.
-    """
+
+def _sentences(paragraph: str, width: int) -> list[str]:
+    """Keep a list marker with its item and a sentence-final number with its claim."""
     sentences: list[str] = []
-    for sentence in _SENTENCE_END.split(paragraph):
-        if sentences and _LIST_MARKER.fullmatch(sentences[-1]):
-            sentences[-1] = f"{sentences[-1]} {sentence}"
-        else:
-            sentences.append(sentence)
-    for index in range(len(sentences) - 1):
-        marker = _TRAILING_MARKER.search(sentences[index])
-        if marker:
-            sentences[index] = sentences[index][: marker.start()]
-            sentences[index + 1] = f"{marker.group(1)} {sentences[index + 1]}"
+    items = _ITEM_LINE_BREAK.split(paragraph)
+    if len(items) == 1:
+        items = _inline_items(paragraph, width)
+    for item in items:
+        for sentence in _SENTENCE_END.split(item):
+            if sentences and _LIST_MARKER.fullmatch(sentences[-1]):
+                sentences[-1] = f"{sentences[-1]} {sentence}"
+            else:
+                sentences.append(sentence)
     return sentences
 
 
@@ -108,7 +119,7 @@ def _split_long(paragraph: str, max_chars: int) -> list[str]:
         return [paragraph]
     pieces: list[str] = []
     current = ""
-    for sentence in _sentences(paragraph):
+    for sentence in _sentences(paragraph, max_chars):
         if len(sentence) > max_chars:
             if current:
                 pieces.append(current)

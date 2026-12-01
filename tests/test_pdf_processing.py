@@ -22,7 +22,7 @@ from src.pdf_processor import (
 )
 from src.prompts import chunks_for_topics, lecture_topics, prepare_grounded_request
 from src.schemas import LectureChunk
-from src.text_chunker import chunk_lecture, chunk_pdf
+from src.text_chunker import chunk_lecture, chunk_pdf, split_passages
 
 PARAGRAPH = (
     "A binary search tree keeps its keys in sorted order. Searching starts at the root and moves "
@@ -93,6 +93,28 @@ def slides() -> bytes:
 # pdf_processor
 # --------------------------------------------------------------------------- #
 class TestExtraction:
+    @pytest.mark.parametrize("right_aligned", [False, True])
+    def test_numeric_table_rows_keep_their_scores(self, right_aligned):
+        with pymupdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((70, 80), "Measurements", fontsize=20)
+            for x, label in [(80, "Trial"), (260, "Score")]:
+                page.insert_text((x, 190), label)
+            for y, values in [(220, ("1", "12")), (250, ("2", "34"))]:
+                for x, value in zip((80, 260), values):
+                    if right_aligned:
+                        x += 100 - pymupdf.get_text_length(value, fontsize=11)
+                    page.insert_text((x, y), value, fontsize=11)
+            # Decorative badges above the header and footer numbers below the table.
+            for x, badge, footer in [(80, "07", "91"), (260, "08", "92")]:
+                page.insert_text((x, 145), badge)
+                page.insert_text((x, 815), footer)
+            chunks = chunk_lecture(doc.tobytes())
+
+        text = " ".join(chunk.text for chunk in chunks)
+        assert "Trial Score 1 12 2 34" in text
+        assert re.findall(r"\b\d+\b", text) == ["1", "12", "2", "34"]
+
     def test_reads_pages_and_text(self, slides):
         pdf = extract_pdf(slides, "trees.pdf")
         assert pdf.page_count == 4
@@ -280,6 +302,34 @@ class TestChunkContract:
 
 
 class TestSplitting:
+    def test_sentence_final_score_stays_in_one_citable_pdf_passage(self):
+        intro = "Each tutor records the marked answers before calculating the final grade."
+        claim = "The maximum score is 120."
+        following = "A second tutor reviews the completed marking sheets and checks each recorded grade."
+        paragraph = " ".join([intro] * 14 + [claim, following])
+        chunks = chunk_lecture(make_pdf([[("h", "Grading"), ("p", paragraph)]]))
+
+        assert len(chunks) == 2
+        assert chunks[0].text.endswith(claim)
+        assert chunks[1].text == following
+
+    @pytest.mark.parametrize("separator", ["\n", " "])
+    def test_numbered_items_stay_together_without_end_punctuation(self, separator):
+        first = "6. Record the sample in the logbook"
+        second = "7. Check the result."
+        assert split_passages(separator.join((first, second)), width=len(first)) == [first, second]
+
+    def test_flattened_numbered_list_keeps_all_items_across_passages(self):
+        items = [f"{n}. Measure the sample at station {n} and record the reading" for n in range(1, 31)]
+        passages = split_passages(" ".join(items))
+        assert len(passages) > 1
+        assert all(any(item in passage for passage in passages) for item in items)
+
+    def test_score_in_a_numbered_statement_is_not_a_list_marker(self):
+        claim = "1. The minimum score is 2."
+        following = "Another tutor verifies it."
+        assert split_passages(f"{claim} {following}", width=len(claim)) == [claim, following]
+
     def test_long_paragraph_is_split_within_the_limit(self):
         data = make_pdf([[("h", "Trees"), ("p", PARAGRAPH * 3)]])
         chunks = chunk_lecture(data, max_chars=400, overlap_chars=60)
