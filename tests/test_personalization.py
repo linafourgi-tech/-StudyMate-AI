@@ -453,3 +453,22 @@ def test_dashboard_next_quiz_is_scoped_to_lecture():
     data = dashboard_data(profile, engine, ["Regression"], lecture_id="B")
     assert data["next_quiz"]["difficulty"] == "medium"
     assert data["total_attempts"] == 1  # history itself stays global
+
+
+def test_dashboard_weak_topics_match_open_lecture():
+    """Progress page and next quiz must agree on weak topics for the open lecture."""
+    engine, profile = PersonalizationEngine(), StudentProfile("multi")
+    engine.record_attempt(
+        profile, [_r("Graphs", 0, 1), _r("Graphs", 0, 2), _r("Sorting", 1, 1)], "medium", lecture_id="A",
+    )
+    for k in range(4):
+        engine.record_attempt(
+            profile, [_r("Regression", 1, k), _r("Clustering", 1, k)], "medium", lecture_id="B",
+        )
+    data_a = dashboard_data(profile, engine, ["Graphs", "Sorting"], lecture_id="A")
+    assert data_a["weak_topics"] == ["Graphs"] == data_a["next_quiz"]["focus_topics"]
+    assert {row["topic"] for row in data_a["topics"]} == {"Graphs", "Sorting"}
+    assert data_a["total_attempts"] == 5  # history stays global
+    data_b = dashboard_data(profile, engine, ["Regression", "Clustering"], lecture_id="B")
+    assert data_b["weak_topics"] == []
+    assert "Graphs" not in {row["topic"] for row in data_b["topics"]}
