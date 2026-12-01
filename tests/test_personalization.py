@@ -398,3 +398,58 @@ class TestSimulation:
         res = compare_strategies(n_learners=40)
         assert res["adaptive"]["weak_topic_questions"] > res["random"]["weak_topic_questions"]
         assert res["adaptive"]["weak_mastery_gain"] > res["random"]["weak_mastery_gain"]
+
+
+# --------------------------------------------------------------------------- #
+# Per-lecture scoping (multiple lectures in one profile)
+# --------------------------------------------------------------------------- #
+def _r(topic, score, i):
+    return {"question_id": f"{topic}-{i}", "topic": topic, "score": score}
+
+
+def test_difficulty_is_scoped_per_lecture():
+    engine, profile = PersonalizationEngine(), StudentProfile("multi")
+    engine.record_attempt(profile, [_r("Sorting", 1, i) for i in range(5)], "medium", lecture_id="A")
+    # A perfect score on lecture A must not make lecture B's first quiz harder.
+    assert engine.next_difficulty(profile, lecture_id="A") == Difficulty.HARD
+    assert engine.next_difficulty(profile, lecture_id="B") == Difficulty.MEDIUM
+    plan_b = engine.plan_next_quiz(profile, ["Regression"], lecture_id="B")
+    assert plan_b.difficulty == Difficulty.MEDIUM
+    assert "first quiz" in plan_b.reason
+
+
+def test_bad_score_on_other_lecture_does_not_lower_difficulty():
+    engine, profile = PersonalizationEngine(), StudentProfile("multi")
+    engine.record_attempt(profile, [_r("Sorting", 1, i) for i in range(5)], "medium", lecture_id="A")
+    engine.record_attempt(profile, [_r("Regression", 0, i) for i in range(5)], "medium", lecture_id="B")
+    assert engine.next_difficulty(profile, lecture_id="A") == Difficulty.HARD
+    assert engine.next_difficulty(profile, lecture_id="B") == Difficulty.EASY
+
+
+def test_weak_topics_survive_quizzes_on_other_lectures():
+    engine, profile = PersonalizationEngine(), StudentProfile("multi")
+    engine.record_attempt(
+        profile, [_r("Graphs", 0, 1), _r("Graphs", 0, 2), _r("Sorting", 1, 1)], "medium", lecture_id="A",
+    )
+    for k in range(engine.config.recent_attempts + 1):
+        engine.record_attempt(
+            profile, [_r("Regression", 1, k), _r("Clustering", 1, k)], "medium", lecture_id="B",
+        )
+    plan = engine.plan_next_quiz(profile, ["Graphs", "Sorting"], lecture_id="A")
+    assert plan.focus_topics == ["Graphs"]
+    assert plan.topic_allocation["Graphs"] > plan.topic_allocation["Sorting"]
+
+
+def test_lecture_id_none_keeps_global_behaviour():
+    engine, profile = PersonalizationEngine(), StudentProfile("multi")
+    engine.record_attempt(profile, [_r("Sorting", 1, i) for i in range(5)], "medium", lecture_id="A")
+    assert engine.next_difficulty(profile) == Difficulty.HARD
+    assert engine.plan_next_quiz(profile, ["Regression"]).difficulty == Difficulty.HARD
+
+
+def test_dashboard_next_quiz_is_scoped_to_lecture():
+    engine, profile = PersonalizationEngine(), StudentProfile("multi")
+    engine.record_attempt(profile, [_r("Sorting", 1, i) for i in range(5)], "medium", lecture_id="A")
+    data = dashboard_data(profile, engine, ["Regression"], lecture_id="B")
+    assert data["next_quiz"]["difficulty"] == "medium"
+    assert data["total_attempts"] == 1  # history itself stays global

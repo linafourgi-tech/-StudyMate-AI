@@ -313,8 +313,26 @@ class PersonalizationEngine:
             return "strong"
         return "ok"
 
+    # -- scoping ------------------------------------------------------------ #
+    @staticmethod
+    def for_lecture(profile: StudentProfile, lecture_id: str | None) -> StudentProfile:
+        """A view of ``profile`` holding only attempts from ``lecture_id``.
+
+        ``None`` keeps every attempt (the old, global behaviour). Scoping stops
+        one lecture's scores from changing another lecture's difficulty, and
+        stops quizzes on other lectures from pushing a lecture's weak topics
+        out of the ``recent_attempts`` window.
+        """
+        if lecture_id is None:
+            return profile
+        return StudentProfile(
+            student_id=profile.student_id,
+            attempts=[a for a in profile.attempts if a.lecture_id == lecture_id],
+        )
+
     # -- adaptation --------------------------------------------------------- #
-    def next_difficulty(self, profile: StudentProfile) -> Difficulty:
+    def next_difficulty(self, profile: StudentProfile, lecture_id: str | None = None) -> Difficulty:
+        profile = self.for_lecture(profile, lecture_id)
         if not profile.attempts:
             return self.config.default_difficulty
         last = profile.attempts[-1]
@@ -329,7 +347,9 @@ class PersonalizationEngine:
         profile: StudentProfile,
         available_topics: Iterable[str] | None = None,
         num_questions: int | None = None,
+        lecture_id: str | None = None,
     ) -> QuizPlan:
+        profile = self.for_lecture(profile, lecture_id)
         n = self.config.num_questions if num_questions is None else num_questions
         if n < 1:
             raise ValueError("num_questions must be >= 1")

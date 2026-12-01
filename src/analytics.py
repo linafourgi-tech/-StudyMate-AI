@@ -124,6 +124,7 @@ def dashboard_data(
     profile: StudentProfile,
     engine: PersonalizationEngine | None = None,
     available_topics: list[str] | None = None,
+    lecture_id: str | None = None,
 ) -> dict[str, Any]:
     """Everything the dashboard needs in one call."""
     engine = engine or PersonalizationEngine()
@@ -138,5 +139,5 @@ def dashboard_data(
         "strong_topics": engine.strong_topics(profile),
         "improvement": improvement(profile),
         "weak_topic_gain": weak_topic_gain(profile, engine),
-        "next_quiz": engine.plan_next_quiz(profile, available_topics).to_dict(),
+        "next_quiz": engine.plan_next_quiz(profile, available_topics, lecture_id=lecture_id).to_dict(),
     }
