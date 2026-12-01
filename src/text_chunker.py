@@ -42,7 +42,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from .pdf_processor import Block, Page, ProcessedPDF, extract_pdf, is_heading, strip_dates
+from .pdf_processor import Block, Page, ProcessedPDF, extract_pdf, is_heading, is_topic_metadata, strip_dates
 from .schemas import LectureChunk
 
 __all__ = ["chunk_lecture", "chunk_pdf", "split_passages"]
@@ -208,6 +208,7 @@ def _title_line(block: Block) -> tuple[str, str] | None:
         or len(first) > _TITLE_MAX_CHARS
         or len(words) > _TITLE_MAX_WORDS
         or not any(ch.isalpha() for ch in first)
+        or is_topic_metadata(first)
         or first.endswith((".", ",", ";", ":", "?", "!"))
         or first[0] in "\u2022\u25cf\u25e6\u25aa-*\u2013\u2014"
     ):
@@ -219,6 +220,31 @@ def _title_line(block: Block) -> tuple[str, str] | None:
     return first, " ".join(lines[1:])
 
 
+def _title_first(blocks: tuple[Block, ...], body_size: float) -> tuple[Block, ...]:
+    """Move a late-drawn title above its body, leaving columns in PDF content order."""
+    content = [(i, block) for i, block in enumerate(blocks) if not is_topic_metadata(block.text)]
+    if not content:
+        return blocks
+    top, title = min(content, key=lambda pair: pair[1].y0)
+    if top == 0 or not (is_heading(title, body_size) or _title_line(title)):
+        return blocks
+    body_top = min((block.y0 for i, block in content if i < top), default=float("inf"))
+    bottom = title.y1
+    end = top + 1
+    # Keep a wrapped title and any note on the same line together.
+    while end < len(blocks):
+        block = blocks[end]
+        if block.y1 > body_top + 1 or block.y0 > bottom + title.size / 2 or block.y0 < title.y0 - 1:
+            break
+        if block.y0 >= bottom and not (is_heading(block, body_size) or _title_line(block)):
+            break
+        bottom = max(bottom, block.y1)
+        end += 1
+    if any(block.y0 < bottom - 1 for i, block in content if not top <= i < end):
+        return blocks
+    return blocks[top:end] + blocks[:top] + blocks[end:]
+
+
 def _page_title_mode(pdf: ProcessedPDF) -> bool:
     """True when no heading is styled but most pages start with a title line."""
     if pdf.bookmarks or any(
@@ -226,7 +252,7 @@ def _page_title_mode(pdf: ProcessedPDF) -> bool:
     ):
         return False
     pages = [page for page in pdf.pages if page.blocks]
-    titled = sum(1 for page in pages if _title_line(page.blocks[0]))
+    titled = sum(1 for page in pages if _title_line(_title_first(page.blocks, pdf.body_size)[0]))
     return len(pages) >= 2 and titled >= _TITLE_MIN_SHARE * len(pages)
 
 
@@ -255,6 +281,31 @@ class _Item:
     bookmark: bool = False  # the text is a bookmark label of this page
 
 
+def _table_row_labels(blocks: tuple[Block, ...], headings: list[bool]) -> set[Block]:
+    """Find repeated heading-sized row labels alongside a column of ordinary text."""
+    def aligned(a: Block, b: Block) -> bool:
+        tolerance = max(a.size, b.size)
+        return abs(a.x0 - b.x0) <= tolerance or abs(a.x1 - b.x1) <= tolerance
+
+    body = [block for block, heading in zip(blocks, headings) if not heading]
+    rows = []
+    for label, heading in zip(blocks, headings):
+        if not heading:
+            continue
+        for cell in body:
+            side_by_side = label.x1 <= cell.x0 or cell.x1 <= label.x0
+            same_row = abs(label.y0 - cell.y0) <= max(label.size, cell.size) / 2
+            if side_by_side and same_row:
+                rows.append((label, cell))
+    return {
+        label for label, cell in rows if any(
+            (peer.y1 <= label.y0 or label.y1 <= peer.y0)
+            and aligned(label, peer) and aligned(cell, peer_cell)
+            for peer, peer_cell in rows
+        )
+    }
+
+
 def _page_items(pdf: ProcessedPDF, page: Page, title_mode: bool) -> list[tuple[bool, str]]:
     """The page's blocks as ``(is_heading, text)``, in reading order.
 
@@ -265,9 +316,11 @@ def _page_items(pdf: ProcessedPDF, page: Page, title_mode: bool) -> list[tuple[b
     docstring).
     """
     labels = {_key(label) for label in pdf.bookmarks.get(page.number, ())}
-    blocks = page.blocks
+    blocks = _title_first(page.blocks, pdf.body_size)
     marked = [_key(b.text) in labels or _key(_clean_heading(b.text)) in labels for b in blocks]
     headings = [is_heading(b, pdf.body_size) for b in blocks]
+    row_labels = _table_row_labels(blocks, headings)
+    headings = [heading and block not in row_labels for heading, block in zip(headings, blocks)]
     top = max((b.size for b, h, m in zip(blocks, headings, marked) if h or m), default=0.0)
 
     items: list[_Item] = []
@@ -337,8 +390,12 @@ def _group_under_bookmarks(items: list[_Item], anchors: list[int]) -> list[_Item
             continue
         target = owner(item)
         (preamble if target is None else owned[target]).append(item)
-    ordered = list(preamble)
-    for anchor in sorted(anchors, key=lambda a: (items[a].block.y0, items[a].block.x0)):
+    anchors = sorted(anchors, key=lambda a: (items[a].block.y0, items[a].block.x0))
+    if preamble and all(is_topic_metadata(item.text) for item in preamble):
+        owned[anchors[0]][:0] = preamble
+        preamble = []
+    ordered = preamble
+    for anchor in anchors:
         ordered.append(items[anchor])
         ordered.extend(owned[anchor])
     return ordered

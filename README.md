@@ -40,13 +40,11 @@ To run just the frontend integration suite, use `pytest tests/test_ui_integratio
 
 | Stage | Implementation |
 | --- | --- |
-| Ingest and retrieve | `ui/lecture.py` uses PyMuPDF to extract selectable text into the shared `LectureChunk` schema. Every passage carries its original page and filename. Topics come from PDF bookmarks, page headings, or the document title. Long lectures are sampled across the document for summaries and across the planned topics for quizzes. The summary shows its passage coverage. |
+| Ingest and retrieve | The upload screen uses Role 2’s `src/pdf_processor.py` and `src/text_chunker.py` to extract selectable text into `LectureChunk` passages with a page, filename, and topic. Long lectures are sampled across the document for summaries and across the planned topics for quizzes. The summary shows its passage coverage. |
 | Summarize | `ui/study.py` calls `prepare_grounded_request` and `LLMService.generate_structured`. Every summary point must cite a passage in the actual prompt before the app displays it. |
 | Generate a quiz | `PersonalizationEngine.plan_next_quiz` supplies the topic allocation and difficulty. Role 3's `generate_quiz` validates the questions using `validate_quiz`. `question_sources` resolves their citations. |
 | Grade and explain | `evaluate_quiz` checks MCQs locally and grades short answers in one grounded call. `generate_feedback` adds missing explanations. Scores survive a feedback timeout, and a retry reuses the graded attempt. Questions with insufficient evidence are excluded from the score. |
 | Adapt and track | `record_attempt` and `ProfileStore` save graded results. `dashboard_data` supplies the latest score, score history, topic accuracy, weak topics, and the next quiz plan. With the default rules, a score of at least 80% moves up one level and a score below 50% moves down one level, within the easy-to-hard range. |
-
-The Role 6 branch builds on the team's `feature/role3-quiz-generation` commit `a3ff6e2`. The PDF ingestion adapter lives in `ui/lecture.py` because the repository had no Role 2 implementation at integration time.
 
 **Study history.** Bookmark the URL to reopen your scores on the same server. Anyone with that private link can view its progress. Graded results are stored under the git-ignored `data/profiles/` directory. The Streamlit server keeps the uploaded lecture, generated materials, and in-progress answers in memory for that browser session. Re-upload the PDF after a fresh session.
 
