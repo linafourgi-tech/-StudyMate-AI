@@ -19,6 +19,12 @@ from src.schemas import LectureChunk
 
 _pdf_access = Lock()
 _page_number = re.compile(r"(?:page\s+)?\d+(?:\s*/\s*\d+)?", re.I)
+_sentence_end = re.compile(r"(?<=[.!?])\s+")
+_list_marker = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]")
+_item_start = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]\s")
+_PAGE_MARGIN = 0.08  # top and bottom share of the page that holds running headers and footers
+_TEXT_FLAGS = pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE
+_PASSAGE_CHARS = 1100
 
 
 class LectureInputError(ValueError):
@@ -54,13 +60,169 @@ def _page_sections(
         matched = labels.get(line.casefold())
         if matched:
             if paragraph:
-                parts.append((topic, " ".join(paragraph)))
+                parts.append((topic, "\n".join(paragraph)))
             section = topic = matched
             paragraph = []
         paragraph.append(line)
     if paragraph:
-        parts.append((topic, " ".join(paragraph)))
+        parts.append((topic, "\n".join(paragraph)))
     return parts, section
+
+
+def _same_row(a: pymupdf.Rect, b: pymupdf.Rect) -> bool:
+    return a.y0 < b.y1 and b.y0 < a.y1
+
+
+def _same_column(a: pymupdf.Rect, b: pymupdf.Rect) -> bool:
+    return a.x0 < b.x1 and b.x0 < a.x1
+
+
+def _share_column_gaps(header: list[pymupdf.Rect], cells: list[pymupdf.Rect]) -> bool:
+    """A vertical separator can fit between every pair of columns in both rows."""
+    if len(header) != len(cells) or len(cells) < 2:
+        return False
+    header = sorted(header, key=lambda box: box.x0)
+    cells = sorted(cells, key=lambda box: box.x0)
+    return all(
+        max(header[i].x1, cells[i].x1) < min(header[i + 1].x0, cells[i + 1].x0)
+        for i in range(len(cells) - 1)
+    )
+
+
+def _page_lines(page: pymupdf.Page, bookmarks: list[str]) -> list[str]:
+    """Clean text lines of a page in reading order.
+
+    Lines follow the PDF's content order, which keeps table cells and text
+    columns intact (sorting by position interleaves side-by-side columns).
+    A row of bare numbers is dropped as a running page number or a row of
+    decorative badges, unless it has at least two cells, sits below a table
+    header in the same column and lies outside the page margins: then it is
+    table data ("1 | 12" under "Trial | Score"). When bookmarked
+    headings appear on the page, each line is grouped under the nearest
+    heading above it in its column, since some PDFs draw headings after the
+    text they introduce.
+    """
+    rows: list[tuple[str, pymupdf.Rect]] = []
+    for block in page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]:
+        for line in block.get("lines", ()):
+            text = _clean_line("".join(span["text"] for span in line["spans"]))
+            if text:
+                rows.append((text, pymupdf.Rect(line["bbox"])))
+    height = page.rect.height
+
+    def under_table_header(box: pymupdf.Rect, cells: list[pymupdf.Rect]) -> bool:
+        labels = [other for text, other in rows if other.y1 <= box.y0 + 1 and not _page_number.fullmatch(text)]
+        if not labels:
+            return False
+        # The ink of a right-aligned value need not overlap its left-aligned label.
+        nearest = max(labels, key=lambda other: other.y1)
+        header = [cell for _, cell in rows if _same_row(cell, nearest)]
+        if _share_column_gaps(header, cells):
+            return True
+        # Keep the per-cell check for sparse tables with missing cells.
+        return any(
+            _same_column(other, box)
+            and sum(1 for _, cell in rows if _same_row(cell, other)) >= 2
+            for other in labels
+        )
+
+    def running_number(text: str, box: pymupdf.Rect) -> bool:
+        if not _page_number.fullmatch(text):
+            return False
+        row = [(value, cell) for value, cell in rows if _same_row(box, cell)]
+        if any(not _page_number.fullmatch(value) for value, _ in row):
+            return False
+        in_margin = box.y1 <= height * _PAGE_MARGIN or box.y0 >= height * (1 - _PAGE_MARGIN)
+        # Table data has at least two cells per row; a lone number beside a text
+        # column is a slide number, even with a two-column block above it.
+        return in_margin or len(row) < 2 or not under_table_header(box, [cell for _, cell in row])
+
+    rows = [(text, box) for text, box in rows if not running_number(text, box)]
+    labels = {label.casefold() for label in bookmarks}
+    headings = [(text, box) for text, box in rows if text.casefold() in labels]
+    if not headings:
+        return _with_visual_title(rows)
+
+    def owner(box: pymupdf.Rect) -> int | None:
+        above = [i for i, (_, h) in enumerate(headings) if h.y0 <= box.y0 + 1]
+        in_column = [i for i in above if _same_column(headings[i][1], box)]
+        candidates = in_column or above
+        return max(candidates, key=lambda i: headings[i][1].y0, default=None)
+
+    preamble = [text for text, box in rows if owner(box) is None]
+    sections = sorted(range(len(headings)), key=lambda i: (headings[i][1].y0, headings[i][1].x0))
+    ordered = list(preamble)
+    for index in sections:
+        ordered.append(headings[index][0])
+        ordered.extend(
+            text for text, box in rows
+            if (text, box) != headings[index] and owner(box) == index
+            and not any((text, box) == heading for heading in headings)
+        )
+    return ordered
+
+
+def _single_column(rows: list[tuple[str, pymupdf.Rect]]) -> bool:
+    """No two text lines sit side by side (columns, table cells)."""
+    return not any(
+        _same_row(a, b) and not _same_column(a, b)
+        for index, (_, a) in enumerate(rows) for _, b in rows[index + 1:]
+    )
+
+
+def _with_visual_title(rows: list[tuple[str, pymupdf.Rect]]) -> list[str]:
+    """Content order, but with a single-column page's visible title first.
+
+    Some PDFs draw a slide's body before its title. Without bookmarks the
+    title is then not the first line, and the page loses its topic. Only
+    single-column pages are changed; columns and tables keep content order.
+    """
+    texts = [text for text, _ in rows]
+    if len(rows) < 2 or not _single_column(rows):
+        return texts
+    top = min(range(len(rows)), key=lambda index: (rows[index][1].y0, rows[index][1].x0))
+    title = texts[top]
+    if top == 0 or len(title) > 80 or title.endswith((".", "?", "!")):
+        return texts
+    return [title] + texts[:top] + texts[top + 1:]
+
+
+def _passages(body: str, width: int = _PASSAGE_CHARS) -> list[str]:
+    """Split a section into passages of at most ``width`` characters at sentence ends.
+
+    ``body`` keeps the PDF's line breaks. A citation then covers whole
+    sentences and list items; only a sentence longer than ``width`` is
+    wrapped at word boundaries.
+    """
+    # A line that starts with a list marker ("15. Measure ...") begins a new
+    # item; other line breaks are only wrapping. A number that ends a sentence
+    # ("The maximum score is 120.") therefore stays with its claim.
+    items: list[str] = []
+    for line in body.split("\n"):
+        if items and not _item_start.match(line):
+            items[-1] = f"{items[-1]} {line}"
+        else:
+            items.append(line)
+    sentences: list[str] = []
+    for item in items:
+        for sentence in _sentence_end.split(item):
+            if sentences and _list_marker.fullmatch(sentences[-1]):
+                sentences[-1] = f"{sentences[-1]} {sentence}"  # keep "7." with its item
+            else:
+                sentences.append(sentence)
+    passages: list[str] = []
+    current = ""
+    for sentence in sentences:
+        pieces = textwrap.wrap(sentence, width=width, break_on_hyphens=False) if len(sentence) > width else [sentence]
+        for piece in pieces:
+            if current and len(current) + 1 + len(piece) > width:
+                passages.append(current)
+                current = piece
+            else:
+                current = f"{current} {piece}" if current else piece
+    if current:
+        passages.append(current)
+    return passages
 
 
 def read_lecture(
@@ -87,15 +249,13 @@ def read_lecture(
                     bookmarks[page_number].append(_clean_line(label))
             section = ""
             for number, page in enumerate(document, start=1):
-                raw = page.get_text("text", sort=True, flags=pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE)
-                lines = [_clean_line(line) for line in raw.splitlines()]
-                lines = [line for line in lines if line and not _page_number.fullmatch(line)]
+                lines = _page_lines(page, bookmarks[number])
                 parts, section = _page_sections(lines, bookmarks[number], section, title or f"Page {number}")
                 index = 0
                 for topic, body in parts:
                     if not any(char.isalnum() for char in body):
                         continue
-                    for passage in textwrap.wrap(body, width=1100, break_on_hyphens=False):
+                    for passage in _passages(body):
                         index += 1
                         chunks.append(LectureChunk(
                             chunk_id=f"p{number}-c{index}", text=passage, page=number,

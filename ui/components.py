@@ -88,6 +88,12 @@ def run_step(label: str, action: Callable[[], None]) -> bool:
         try:
             action()
         except Exception as exc:
+            if isinstance(exc, QuizValidationError):
+                # Issue codes and question IDs only; never lecture or quiz text.
+                logging.getLogger(__name__).warning(
+                    "Quiz validation failed: %s",
+                    ", ".join(f"{issue.code}({issue.question_id or '-'})" for issue in exc.issues),
+                )
             status.update(label="This step needs attention", state="error", expanded=True)
             st.error(diagnostic(exc), icon=":material/error:")
             return False
