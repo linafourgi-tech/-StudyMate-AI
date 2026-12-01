@@ -386,3 +386,45 @@ def test_audit_lone_slide_number_below_a_two_column_block_is_dropped():
 
     assert "38" not in chunk.text
     assert "ASME provides standards for mechanical engineering." in chunk.text
+
+
+@pytest.mark.parametrize("slide_bookmarks", [False, True])
+def test_late_plain_titles_keep_their_own_pages_and_date_free_topics(slide_bookmarks):
+    with pymupdf.open() as doc:
+        for title, body in [("Stacks", "Remove the newest item first."), ("Queues", "Remove the oldest item first.")]:
+            page = doc.new_page()
+            page.insert_text((72, 170), body, fontsize=12)
+            page.insert_text((72, 105), f"{title} - 12.11.2026", fontsize=12)
+            page.insert_text((72, 60), "Fall 2026", fontsize=12)
+        if slide_bookmarks:
+            doc.set_toc([[1, "Slide 1: Stacks", 1], [1, "Slide 2: Queues", 2]])
+        lecture = read_lecture("notes.pdf", doc.tobytes())
+
+    assert [(c.topic, c.chunk_id) for c in lecture.chunks] == [("Stacks", "p1-c1"), ("Queues", "p2-c1")]
+    assert "newest" in lecture.chunks[0].text and "oldest" in lecture.chunks[1].text
+    assert all(c.lecture_id == lecture.lecture_id for c in lecture.chunks)
+
+
+@pytest.mark.parametrize("bookmarked", [False, True])
+def test_table_labels_preserve_row_evidence_and_explicit_bookmark_sections(bookmarked):
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        rows = [(200, 18, "ASME", "Mechanical standards."), (245, 15, "ANSI", "Consensus standards.")]
+        for y, size, label, definition in rows:
+            page.insert_text((70, y), label, fontsize=size)
+            page.insert_text((240, y), definition, fontsize=11)
+        if bookmarked:
+            doc.set_toc([[1, "ASME", 1], [1, "ANSI", 1]])
+        else:
+            page.insert_text((70, 120), "Standards bodies", fontsize=18)
+            page.insert_text((370, 120), "Course notes.", fontsize=9)
+        lecture = read_lecture("lecture.pdf", doc.tobytes())
+
+    if bookmarked:
+        assert [(c.topic, c.text) for c in lecture.chunks] == [
+            ("ASME", "ASME Mechanical standards."), ("ANSI", "ANSI Consensus standards."),
+        ]
+    else:
+        chunk, = lecture.chunks
+        assert chunk.topic == "Standards bodies"
+        assert chunk.text.endswith("ASME Mechanical standards. ANSI Consensus standards.")

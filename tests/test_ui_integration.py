@@ -217,6 +217,15 @@ def test_unusable_pdfs_have_specific_recovery(case: str, message: str) -> None:
         read_lecture("lecture.pdf", data)
 
 
+def test_heading_only_upload_explains_why_it_cannot_start_a_quiz() -> None:
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((72, 100), "Outline", fontsize=20)
+        doc.set_toc([[1, "Outline", 1]])
+        data = doc.tobytes()
+    with pytest.raises(LectureInputError, match="No study passages"):
+        read_lecture("outline.pdf", data)
+
+
 def test_unverifiable_outputs_and_ungraded_answers(lecture_pdf: bytes, provider: ProviderReplies, tmp_path: Path) -> None:
     lecture = read_lecture("lecture.pdf", lecture_pdf)
     store = ProfileStore(tmp_path)

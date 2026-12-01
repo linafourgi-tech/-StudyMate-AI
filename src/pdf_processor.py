@@ -30,6 +30,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -43,6 +44,7 @@ __all__ = [
     "ProcessedPDF",
     "extract_pdf",
     "is_heading",
+    "is_topic_metadata",
 ]
 
 # MuPDF documents are not thread-safe, and Streamlit runs sessions in threads.
@@ -398,6 +400,11 @@ def strip_dates(text: str) -> str:
     return " ".join(cleaned.split()) or text
 
 
+def is_topic_metadata(text: str) -> bool:
+    """Recognize page labels, dates, terms, and attribution lines that cannot name a topic."""
+    return bool(_PAGE_NUMBER.fullmatch(text) or _PLACEHOLDER_LABEL.fullmatch(text) or _NOT_A_TOPIC.fullmatch(text))
+
+
 def is_heading(block: Block, body_size: float) -> bool:
     """Is this block a heading, judged by size, boldness and shape?
 
@@ -408,7 +415,7 @@ def is_heading(block: Block, body_size: float) -> bool:
     text = block.text.strip()
     if block.lines > 3 or not text or len(text) > 100 or len(text.split()) > 14:
         return False
-    if not any(ch.isalpha() for ch in text) or _PAGE_NUMBER.match(text) or _NOT_A_TOPIC.match(text):
+    if not any(ch.isalpha() for ch in text) or is_topic_metadata(text):
         return False
     if text.endswith((".", ",", ";")) or _BULLET.match(text):
         return False
@@ -427,13 +434,14 @@ def extract_pdf(
     filename: str | None = None,
     *,
     sort_blocks: bool = False,
+    on_page: Callable[[int, int], None] | None = None,
 ) -> ProcessedPDF:
     """Read and clean a lecture PDF.
 
     ``source`` is a file path or the raw bytes of an upload. ``filename`` is
     used for display and citations (defaults to the path's name). Raises
     ``PDFProcessingError`` for empty, non-PDF, locked, corrupt or text-less
-    (scanned) files.
+    (scanned) files. When supplied, on_page reports each page as it is read.
     """
     if isinstance(source, (str, Path)):
         path = Path(source)
@@ -463,13 +471,18 @@ def extract_pdf(
             metadata_title = _clean_text((document.metadata or {}).get("title") or "")
             for _level, label, page_number in document.get_toc():
                 label = _clean_text(label)
-                if page_number > 0 and label and not _PLACEHOLDER_LABEL.match(label) and not _NOT_A_TOPIC.match(label):
+                prefix, separator, title = label.partition(":")
+                if separator and prefix.casefold() == f"slide {page_number}":
+                    label = title.strip()
+                if page_number > 0 and label and not is_topic_metadata(label):
                     bookmarks.setdefault(page_number, []).append(label)
             for number, page in enumerate(document, start=1):
                 standalone = frozenset(_label_key(label) for label in bookmarks.get(number, ()))
                 lines = _drop_number_rows(_read_lines(page, sort_blocks), page.rect.height)
                 blocks = _group_lines(lines, standalone)
                 raw_pages.append((number, page.rect.height, blocks))
+                if on_page is not None:
+                    on_page(number, page_count)
     except PDFProcessingError:
         raise
     except (pymupdf.FileDataError, pymupdf.EmptyFileError, RuntimeError, ValueError) as exc:
