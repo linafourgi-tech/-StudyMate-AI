@@ -267,6 +267,30 @@ def test_review2_numeric_only_table_rows_survive_while_the_footer_is_removed(foo
     assert not re.search(r"\b3\b", chunk.text)
 
 
+@pytest.mark.parametrize("ruled", [True, False])
+def test_right_aligned_numeric_columns_remain_citable(ruled):
+    def table(doc):
+        page = doc.new_page()
+        page.insert_text((72, 55), "Measurements", fontsize=16)
+        if ruled:
+            for x in (72, 212, 352):
+                page.draw_line((x, 90), (x, 174))
+            for y in (90, 118, 146, 174):
+                page.draw_line((72, y), (352, y))
+        page.insert_text((80, 110), "Trial", fontsize=11)
+        page.insert_text((220, 110), "Score", fontsize=11)
+        for y, trial, score in [(137, "1", "12"), (165, "2", "34")]:
+            for right, value in [(204, trial), (344, score)]:
+                x = right - pymupdf.get_text_length(value, fontsize=11)
+                page.insert_text((x, y), value, fontsize=11)
+        page.insert_text((344, 810), "1", fontsize=9)
+
+    chunk, = read_lecture("measurements.pdf", _pdf(table)).chunks
+
+    assert chunk.text == "Measurements Trial Score 1 12 2 34"
+    assert _evidence_is_cited_quote("1 12", {chunk.chunk_id}, _context([chunk]))
+
+
 def test_review2_quiz_citing_a_numeric_only_table_row_is_accepted():
     chunk, = read_lecture("measurements.pdf", _pdf(_numeric_table)).chunks
     plan = QuizPlan(difficulty=Difficulty.MEDIUM, focus_topics=[chunk.topic], num_questions=1,

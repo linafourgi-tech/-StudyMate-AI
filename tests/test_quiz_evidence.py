@@ -939,6 +939,72 @@ def test_live_mcq_answer_differing_only_in_inner_quotes_becomes_the_option():
 
 # --- PR #11 second review (a9bc164): Mohammad Bashli's validator findings ------------
 
+@pytest.mark.parametrize("healthy, disconnected", [("ACTIVE", "IDLE"), ("Active", "Idle")])
+def test_elided_state_names_cannot_change_the_correct_quiz_answer(healthy, disconnected):
+    source = f"A healthy link is {healthy}. A disconnected link is {disconnected} until the next request."
+    chunk = _link_chunk("p1-c1", source)
+    wrong_answer = f"{disconnected} until the next request"
+    bad_quote = f"A healthy link is ... {wrong_answer}."
+    question = {
+        "question_id": "q1", "topic": "Links", "difficulty": "medium", "question_type": "mcq",
+        "question": "What is the state of a healthy link? [p1-c1]",
+        "options": [healthy, wrong_answer, "DISABLED", "UNAVAILABLE"], "correct_answer": wrong_answer,
+        "cited_chunks": ["p1-c1"], "question_evidence": bad_quote, "answer_evidence": bad_quote,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+
+    with pytest.raises(QuizValidationError) as caught:
+        generate_quiz(_link_plan(), [chunk], service=service, short_answer_count=0)
+
+    assert "answer_evidence_not_cited" in {issue.code for issue in caught.value.issues}
+
+
+def test_verbatim_uppercase_state_value_still_generates_a_quiz():
+    source = "A healthy link is ACTIVE. A disconnected link is IDLE until the next request."
+    result = _generate_single(source, "What is the state of a healthy link?", "ACTIVE", "A healthy link is ACTIVE.")
+    assert result.questions[0].correct_answer == "ACTIVE"
+
+
+@pytest.mark.parametrize(("source", "excerpt"), [
+    ("تَفتح البوابة؟ تدخل السيارة. تُغلق البوابة.", "تفتح البوابة ... تغلق البوابة"),
+    ("队列先进先出。 跳过这句。 栈后进先出。", "队列先进先出 ... 栈后进先出"),
+])
+def test_elision_at_source_sentence_boundaries_after_normalisation(source, excerpt):
+    _, context = _single_topic_context(_chunk("p1-c1", source))
+    assert _evidence_is_cited_quote(excerpt, {"p1-c1"}, context)
+
+
+def test_elision_between_parallel_fields_in_flattened_records():
+    chunks = [
+        _chunk("p1-c1", "Interhouse competition Group A Finalist Red House Alternate Blue House"),
+        _chunk("p2-c1", "Interhouse competition Group B Finalist Green House Alternate Yellow House", page=2),
+    ]
+    plan, _ = _single_topic_context(*chunks)
+    excerpt = "Finalist Red House ... Finalist Green House"
+    question = {
+        "question_id": "q1", "topic": "T", "difficulty": "medium", "question_type": "short",
+        "question": "Which two houses earned finalist places? [p1-c1] [p2-c1]", "options": [],
+        "correct_answer": "Red House and Green House", "cited_chunks": ["p1-c1", "p2-c1"],
+        "question_evidence": excerpt, "answer_evidence": excerpt,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    quiz = generate_quiz(plan, chunks, service=service, short_answer_count=1)
+    assert quiz.questions[0].answer_evidence == excerpt
+
+
+@pytest.mark.parametrize("excerpt", [
+    "Finalist Green House ... Finalist Red House",  # reversed source order
+    "Finalist Red House ... Alternate Yellow House",  # different fields
+    "Finalist Red ... Finalist Green House",  # first value truncated
+])
+def test_parallel_fields_require_an_ordered_value_with_matching_boundaries(excerpt):
+    _, context = _single_topic_context(
+        _chunk("p1-c1", "Group A Finalist Red House Alternate Blue House"),
+        _chunk("p2-c1", "Group B Finalist Green House Alternate Yellow House", page=2),
+    )
+    assert not _evidence_is_cited_quote(excerpt, {"p1-c1", "p2-c1"}, context, frozenset({"finalist"}))
+
+
 def _link_plan():
     return PLAN.__class__(difficulty=Difficulty.MEDIUM, focus_topics=["Links"], num_questions=1,
                           reason="Test plan", topic_allocation={"Links": 1})
@@ -1161,3 +1227,101 @@ def test_replay_heading_led_span_supports_a_summary_answer():
         "environmentally friendly.")
 
     assert result.questions[0].answer_evidence.startswith("Sustainability Engineers should consider")
+
+
+@pytest.mark.parametrize(("literal", "column"), [
+    ("SELECT 'name' FROM students", "SELECT name FROM students"),
+    ('select "student name" from students', "select student name from students"),
+    ("SELECT 'Name' FROM students", "select 'name' from students"),
+    ("SELECT 'first  name' FROM students", "select 'first name' from students"),
+])
+def test_sql_quote_mismatch_is_rejected_even_without_a_language_hint(literal, column):
+    source = f"The query {literal} returns the required result."
+    chunk = _chunk("p1-c1", source)
+    plan, _ = _single_topic_context(chunk)
+    question = {
+        "question_id": "q1", "question_type": "mcq", "topic": "T", "difficulty": "medium",
+        "question": "Which query returns the required result? [p1-c1]",
+        "options": [column, "SELECT age FROM students", "SELECT grade FROM students", "SELECT id FROM students"],
+        "correct_answer": literal, "cited_chunks": ["p1-c1"], "question_evidence": source, "answer_evidence": source,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    with pytest.raises(QuizValidationError) as caught:
+        generate_quiz(plan, [chunk], service=service, short_answer_count=0)
+    assert "answer_not_option" in {issue.code for issue in caught.value.issues}
+
+
+def test_valid_quoted_sql_option_is_graded_separately_from_the_column():
+    from src.answer_evaluator import grade_mcq
+
+    literal = "SELECT 'name' FROM students"
+    column = "SELECT name FROM students"
+    source = f"The SQL query {literal} returns the same literal word on every row."
+    chunk = _chunk("p1-c1", source)
+    plan, _ = _single_topic_context(chunk)
+    question = {
+        "question_id": "q1", "question_type": "mcq", "topic": "T", "difficulty": "medium",
+        "question": "Which SQL query returns the same literal word on every row? [p1-c1]",
+        "options": [column, literal, "SELECT age FROM students", "SELECT grade FROM students"],
+        "correct_answer": literal, "cited_chunks": ["p1-c1"], "question_evidence": source, "answer_evidence": source,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    result = generate_quiz(plan, [chunk], service=service, short_answer_count=0)
+    generated, = result.questions
+    assert generated.correct_answer == literal
+    assert grade_mcq(generated, literal)["score"] == 1
+    assert grade_mcq(generated, column)["score"] == 0
+
+
+@pytest.mark.parametrize("answer", [
+    'The author calls it “deep practice”',
+    '"The author calls it deep practice"',
+])
+def test_ordinary_prose_keeps_cosmetic_quote_matching(answer):
+    from src.question_validator import align_mcq_answers
+
+    option = "The author calls it deep practice"
+    chunk = _chunk("p1-c1", option)
+    plan, _ = _single_topic_context(chunk)
+    quiz = _single_question(plan, question_type="mcq", question="What does the author call it? [p1-c1]",
+                            options=[option, "Long practice", "An early attempt", "A lecture"],
+                            correct_answer=answer, cited_chunks=["p1-c1"],
+                            question_evidence=option, answer_evidence=option)
+    align_mcq_answers(quiz)
+    assert quiz.questions[0].correct_answer == option
+
+
+@pytest.mark.parametrize(("option", "answer"), [
+    ("A collection of rows", "A collection of rows."),
+    ("A collection of rows", 'A collection of "rows"'),
+    ("Select a book from the shelf", 'Select a "book" from the shelf'),
+])
+def test_natural_language_choices_on_sql_topics_keep_prose_matching(option, answer):
+    from src.question_validator import align_mcq_answers
+
+    plan, _ = _single_topic_context(_chunk("p1-c1", option))
+    quiz = _single_question(plan, question_type="mcq", question="How does the lecturer describe this in SQL? [p1-c1]",
+                            options=[option, "A calculation", "An index", "A count"], correct_answer=answer,
+                            cited_chunks=["p1-c1"], question_evidence=option, answer_evidence=option)
+    align_mcq_answers(quiz)
+    assert quiz.questions[0].correct_answer == option
+
+
+@pytest.mark.parametrize("provider_drops_quotes_in_evidence", [False, True])
+def test_sql_column_option_is_rejected_when_lecture_supports_the_literal(provider_drops_quotes_in_evidence):
+    literal = "SELECT 'name' FROM students"
+    column = "SELECT name FROM students"
+    source = f"The SQL query {literal} returns the same literal word on every row."
+    evidence = source.replace(literal, column) if provider_drops_quotes_in_evidence else source
+    chunk = _chunk("p1-c1", source)
+    plan, _ = _single_topic_context(chunk)
+    question = {
+        "question_id": "q1", "question_type": "mcq", "topic": "T", "difficulty": "medium",
+        "question": "Which SQL query returns the same literal word on every row? [p1-c1]",
+        "options": [column, literal, "SELECT age FROM students", "SELECT grade FROM students"],
+        "correct_answer": column, "cited_chunks": ["p1-c1"], "question_evidence": source, "answer_evidence": evidence,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    with pytest.raises(QuizValidationError) as caught:
+        generate_quiz(plan, [chunk], service=service, short_answer_count=0)
+    assert "answer_unsupported" in {issue.code for issue in caught.value.issues}
