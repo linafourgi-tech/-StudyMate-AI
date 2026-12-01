@@ -245,3 +245,120 @@ def test_review_numbered_marker_stays_with_its_item_at_a_passage_split():
     assert not any(re.search(r"\s\d{1,3}\.$", p) for p in passages)
     for n in range(1, 31):
         assert sum(f"{n}. Measure the sample at station {n} " in p for p in passages) == 1
+
+
+# --- PR #11 second review (a9bc164): Mohammad Bashli's reader findings ---------------
+
+def _numeric_table(doc: pymupdf.Document, footer_x: float = 300) -> None:
+    """Trial | Score headers, all-numeric data rows, separate cell objects, and a footer."""
+    page = doc.new_page()
+    page.insert_text((72, 60), "Measurements", fontsize=18)
+    for row, (trial, score) in enumerate((("Trial", "Score"), ("1", "12"), ("2", "34"))):
+        page.insert_text((72, 110 + 20 * row), trial, fontsize=11)
+        page.insert_text((250, 110 + 20 * row), score, fontsize=11)
+    page.insert_text((footer_x, 820), "3", fontsize=9)
+
+
+@pytest.mark.parametrize("footer_x", [300, 250])  # also a footer aligned under the Score column
+def test_review2_numeric_only_table_rows_survive_while_the_footer_is_removed(footer_x):
+    chunk, = read_lecture("measurements.pdf", _pdf(lambda doc: _numeric_table(doc, footer_x))).chunks
+
+    assert "Trial Score 1 12 2 34" in chunk.text
+    assert not re.search(r"\b3\b", chunk.text)
+
+
+def test_review2_quiz_citing_a_numeric_only_table_row_is_accepted():
+    chunk, = read_lecture("measurements.pdf", _pdf(_numeric_table)).chunks
+    plan = QuizPlan(difficulty=Difficulty.MEDIUM, focus_topics=[chunk.topic], num_questions=1,
+                    reason="Test plan", topic_allocation={chunk.topic: 1})
+    question = {
+        "question_id": "q1", "topic": chunk.topic, "difficulty": "medium", "question_type": "short",
+        "question": f"Which score did trial 1 get in the measurements? [{chunk.chunk_id}]", "options": [],
+        "correct_answer": "12", "cited_chunks": [chunk.chunk_id],
+        "question_evidence": "Trial Score 1 12", "answer_evidence": "Trial Score 1 12",
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+
+    result = generate_quiz(plan, [chunk], service=service, short_answer_count=1)
+
+    assert result.questions[0].correct_answer == "12"
+
+
+def test_review2_sentence_final_number_stays_with_its_claim():
+    passages = _passages("The maximum score is 120. A second tutor verifies every result.", width=28)
+
+    assert passages[0] == "The maximum score is 120."
+    assert all(not p.startswith("120") for p in passages)
+
+
+def test_review2_sentence_final_number_at_a_full_size_passage_boundary():
+    claim, follow = "The maximum score is 120.", "A second tutor verifies every result."
+    sentences = []
+    while len(" ".join(sentences + [f"Sentence {len(sentences) + 1} describes the grading.", claim])) <= 1100:
+        sentences.append(f"Sentence {len(sentences) + 1} describes the grading.")
+    body = " ".join(sentences + [claim, follow])
+
+    passages = _passages(body)
+
+    assert passages == [" ".join(sentences + [claim]), follow]
+
+
+def test_review2_sentence_final_number_at_the_boundary_of_an_extracted_pdf_passage():
+    claim, follow = "The maximum score is 120.", "A second tutor verifies every result."
+    lines = ["Grading"]
+    n = 1
+    # Add one-sentence lines until the claim is the last sentence that fits in a passage.
+    while len(" ".join(lines + [f"Rule {n} explains how a tutor checks one answer.", claim])) <= 1100:
+        lines.append(f"Rule {n} explains how a tutor checks one answer.")
+        n += 1
+    lines += [claim, follow]
+    assert len(" ".join(lines[:-1])) <= 1100 < len(" ".join(lines))
+
+    def page(doc: pymupdf.Document) -> None:
+        sheet = doc.new_page()
+        for row, line in enumerate(lines):
+            sheet.insert_text((40, 30 + 12 * row), line, fontsize=7)
+
+    passages = [c.text for c in read_lecture("rules.pdf", _pdf(page)).chunks]
+
+    assert passages[0].endswith(claim)
+    assert passages[1].startswith(follow)
+
+
+def _titled_page(doc: pymupdf.Document, title: str, body: str) -> None:
+    """Single-column page that draws its body first, then the visible title above it."""
+    page = doc.new_page()
+    page.insert_text((72, 140), body, fontsize=11)
+    page.insert_text((72, 100), title, fontsize=20)
+
+
+def test_review2_visual_titles_are_topics_without_bookmarks():
+    def build(doc: pymupdf.Document) -> None:
+        _titled_page(doc, "Stacks", "A stack removes the most recently added item first.")
+        _titled_page(doc, "Queues", "A queue removes the earliest added item first.")
+
+    chunks = read_lecture("structures.pdf", _pdf(build)).chunks
+
+    assert [(c.topic, c.text) for c in chunks] == [
+        ("Stacks", "Stacks A stack removes the most recently added item first."),
+        ("Queues", "Queues A queue removes the earliest added item first."),
+    ]
+    from src.prompts import chunks_for_topics
+    assert [c.chunk_id for c in chunks_for_topics(chunks, "Stacks")] == ["p1-c1"]
+
+
+def test_audit_lone_slide_number_below_a_two_column_block_is_dropped():
+    # Ethics slide 19: a margin slide number sits under a text block whose row
+    # also holds the right column; that is not a table header.
+    def page(doc: pymupdf.Document) -> None:
+        sheet = doc.new_page()
+        sheet.insert_text((66, 590), "Standards and", fontsize=12)
+        sheet.insert_text((260, 590), "ASME provides standards for mechanical engineering.", fontsize=9)
+        sheet.insert_text((66, 610), "Organizations", fontsize=12)
+        sheet.insert_text((260, 610), "ANSI oversees voluntary consensus standards.", fontsize=9)
+        sheet.insert_text((58, 752), "38", fontsize=9)
+
+    chunk, = read_lecture("standards.pdf", _pdf(page)).chunks
+
+    assert "38" not in chunk.text
+    assert "ASME provides standards for mechanical engineering." in chunk.text

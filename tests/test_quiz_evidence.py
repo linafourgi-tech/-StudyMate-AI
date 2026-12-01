@@ -935,3 +935,229 @@ def test_live_mcq_answer_differing_only_in_inner_quotes_becomes_the_option():
 
     assert quiz.questions[0].correct_answer == option
     assert validate_quiz(quiz, plan, context) == []
+
+
+# --- PR #11 second review (a9bc164): Mohammad Bashli's validator findings ------------
+
+def _link_plan():
+    return PLAN.__class__(difficulty=Difficulty.MEDIUM, focus_topics=["Links"], num_questions=1,
+                          reason="Test plan", topic_allocation={"Links": 1})
+
+
+def _link_chunk(chunk_id, text):
+    return LectureChunk(chunk_id=chunk_id, text=text, page=1, topic="Links", source="links.pdf")
+
+
+def test_review2_ellipsis_cannot_reverse_an_answer_across_a_filtered_chunk():
+    first = _link_chunk("p1-c1", "A healthy link is")
+    third = _link_chunk("p1-c3", "idle until the next request.")  # p1-c2 was filtered out
+    evidence = "A healthy link is ... idle until the next request."
+    question = {
+        "question_id": "q1", "topic": "Links", "difficulty": "medium", "question_type": "short",
+        "question": "What is a healthy link? [p1-c1] [p1-c3]", "options": [],
+        "correct_answer": "Idle until the next request", "cited_chunks": ["p1-c1", "p1-c3"],
+        "question_evidence": evidence, "answer_evidence": evidence,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+
+    with pytest.raises(QuizValidationError) as caught:
+        generate_quiz(_link_plan(), [first, third], service=service, short_answer_count=1)
+
+    assert "answer_evidence_not_cited" in {issue.code for issue in caught.value.issues}
+
+
+def test_review2_ellipsis_across_a_gap_between_whole_sentences_is_accepted():
+    first = _link_chunk("p1-c1", "A healthy link is active.")
+    third = _link_chunk("p1-c3", "A disconnected link is idle until the next request.")
+    evidence = "A healthy link is active. ... A disconnected link is idle until the next request."
+    question = {
+        "question_id": "q1", "topic": "Links", "difficulty": "medium", "question_type": "short",
+        "question": "How do healthy and disconnected links differ? [p1-c1] [p1-c3]", "options": [],
+        "correct_answer": "A healthy link is active; a disconnected link is idle until the next request",
+        "cited_chunks": ["p1-c1", "p1-c3"], "question_evidence": evidence, "answer_evidence": evidence,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+
+    result = generate_quiz(_link_plan(), [first, third], service=service, short_answer_count=1)
+
+    assert result.questions[0].answer_evidence == evidence
+
+
+def _python_literal_quiz(answer, options):
+    source = "In Python, '42' is a string literal."
+    plan, context = _single_topic_context(_chunk("p1-c1", source))
+    question = {
+        "question_id": "q1", "topic": "T", "difficulty": "medium", "question_type": "mcq",
+        "question": "Which Python value is a string literal? [p1-c1]", "options": options,
+        "correct_answer": answer, "cited_chunks": ["p1-c1"],
+        "question_evidence": source, "answer_evidence": source,
+    }
+    return plan, context, question
+
+
+def test_review2_quoted_string_literal_never_matches_the_integer_option():
+    from src.question_validator import align_mcq_answers
+
+    plan, context, question = _python_literal_quiz("'42'", ["42", "None", "True", "[]"])
+    quiz = make_quiz_schema(plan)(questions=[question])
+
+    align_mcq_answers(quiz)
+
+    assert quiz.questions[0].correct_answer == "'42'"
+    assert "answer_not_option" in {issue.code for issue in validate_quiz(quiz, plan, context)}
+
+
+def test_review2_quoted_string_literal_is_rejected_through_generate_quiz():
+    plan, context, question = _python_literal_quiz("'42'", ["42", "None", "True", "[]"])
+    chunk = LectureChunk(chunk_id="p1-c1", text="In Python, '42' is a string literal.", page=1, topic="T",
+                         source="lecture.pdf")
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+
+    with pytest.raises(QuizValidationError) as caught:
+        generate_quiz(plan, [chunk], service=service, short_answer_count=0)
+
+    assert "answer_not_option" in {issue.code for issue in caught.value.issues}
+
+
+@pytest.mark.parametrize(("answer", "options"), [
+    ("x = 'abc'", ["x = abc", "x = 1", "x = None", "x = []"]),
+    ('"True"', ["True", "False", "None", "0"]),
+])
+def test_review2_code_quotes_are_preserved_when_matching_options(answer, options):
+    from src.question_validator import align_mcq_answers
+
+    plan, context, question = _python_literal_quiz(answer, options)
+    quiz = make_quiz_schema(plan)(questions=[question])
+
+    align_mcq_answers(quiz)
+
+    assert quiz.questions[0].correct_answer == answer
+
+
+def test_review2_quoted_answer_matching_a_quoted_option_still_passes():
+    from src.question_validator import align_mcq_answers
+
+    plan, context, question = _python_literal_quiz("'42'.", ["42", "'42'", "True", "[]"])
+    quiz = make_quiz_schema(plan)(questions=[question])
+
+    align_mcq_answers(quiz)
+
+    assert quiz.questions[0].correct_answer == "'42'"
+    assert "answer_not_option" not in {issue.code for issue in validate_quiz(quiz, plan, context)}
+
+
+def test_audit_recovery_cannot_swap_the_subject_of_a_rejected_ellipsis():
+    # The splice is rejected; recovery must not then cite the disconnected-link
+    # sentence, which contains every answer word but is about another subject.
+    chunk = _link_chunk("p1-c1", "A healthy link is active. A disconnected link is idle until the next request.")
+    evidence = "A healthy link is ... idle until the next request."
+    question = {
+        "question_id": "q1", "topic": "Links", "difficulty": "medium", "question_type": "short",
+        "question": "What is a healthy link? [p1-c1]", "options": [],
+        "correct_answer": "Idle until the next request", "cited_chunks": ["p1-c1"],
+        "question_evidence": evidence, "answer_evidence": evidence,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+
+    with pytest.raises(QuizValidationError) as caught:
+        generate_quiz(_link_plan(), [chunk], service=service, short_answer_count=1)
+
+    assert "answer_evidence_not_cited" in {issue.code for issue in caught.value.issues}
+
+
+def _generate_single(chunk_text, question, answer, evidence, topic="Links"):
+    chunk = LectureChunk(chunk_id="p1-c1", text=chunk_text, page=1, topic=topic, source="l.pdf")
+    plan = PLAN.__class__(difficulty=Difficulty.MEDIUM, focus_topics=[topic], num_questions=1,
+                          reason="Test plan", topic_allocation={topic: 1})
+    payload = {
+        "question_id": "q1", "topic": topic, "difficulty": "medium", "question_type": "short",
+        "question": f"{question} [p1-c1]", "options": [], "correct_answer": answer,
+        "cited_chunks": ["p1-c1"], "question_evidence": evidence, "answer_evidence": evidence,
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [payload]}))])
+    return generate_quiz(plan, [chunk], service=service, short_answer_count=1)
+
+
+@pytest.mark.parametrize(("chunk_text", "question", "answer", "evidence", "recovered"), [
+    ("7. Sustainability: Engineers should consider the environmental impact of their work. "
+     "This involves minimizing waste, conserving resources, and designing friendly solutions.",
+     "What does sustainability involve?", "Minimizing waste and conserving resources",
+     "Sustainability involves minimizing waste and conserving resources.",
+     "This involves minimizing waste, conserving resources, and designing friendly solutions."),
+    ("1. Honesty and Integrity: Engineers must uphold honesty and integrity. This includes being "
+     "truthful in all professional communications and avoiding deception.",
+     "What does honesty and integrity require of engineers?",
+     "Being truthful in all professional communications and avoiding deception",
+     "Honesty and integrity require being truthful in communications.",
+     "This includes being truthful in all professional communications and avoiding deception."),
+])
+def test_audit_paraphrased_evidence_recovers_an_anaphoric_sentence(chunk_text, question, answer, evidence,
+                                                                    recovered):
+    result = _generate_single(chunk_text, question, answer, evidence)
+
+    assert result.questions[0].answer_evidence == recovered
+
+
+def test_audit_unmarked_join_cannot_recover_the_other_subjects_sentence():
+    with pytest.raises(QuizValidationError) as caught:
+        _generate_single(
+            "A healthy link is active. A disconnected link is idle until the next request.",
+            "What is a healthy link?", "Idle until the next request",
+            "A healthy link is idle until the next request.",
+        )
+
+    assert "answer_evidence_not_cited" in {issue.code for issue in caught.value.issues}
+
+
+def test_audit_anaphor_reaches_only_the_immediately_preceding_sentence():
+    # "It" refers to the disconnected link, not to the healthy link two sentences back.
+    with pytest.raises(QuizValidationError) as caught:
+        _generate_single(
+            "A healthy link is active. A disconnected link is waiting. It is idle until the next request.",
+            "What is a healthy link?", "Idle until the next request",
+            "A healthy link is idle until the next request.",
+        )
+
+    assert "answer_evidence_not_cited" in {issue.code for issue in caught.value.issues}
+
+
+
+# --- Recorded live Gemini quizzes replayed during the regression audit --------------
+
+def test_replay_genuine_quote_missing_the_full_name_recovers_its_heading():
+    text = ("7. NFPA (National Fire Protection Association) NFPA develops standards and codes to reduce the "
+            "risk of fire and other hazards. These standards are widely used in building design and construction.")
+    evidence = ("NFPA develops standards and codes to reduce the risk of fire and other hazards. "
+                "These standards are widely used in building design and construction.")
+    result = _generate_single(
+        text, "Which organization develops standards and codes to reduce the risk of fire and other hazards?",
+        "NFPA (National Fire Protection Association)", evidence)
+
+    assert result.questions[0].answer_evidence.startswith("NFPA (National Fire Protection Association)")
+
+
+def test_replay_spliced_table_quote_with_label_lines_keeps_only_the_quoted_column():
+    result = _generate_single(
+        TABLE_SLIDE, "Based on the comparison table, what is the definition and focus of Rigour?",
+        "The thoroughness, consistency, and strictness in applying methods or standards, using the right process",
+        "The thoroughness, consistency, and strictness in applying methods or standards.\nDefinition\n"
+        "Using the right process.")
+
+    assert result.questions[0].answer_evidence == (
+        "The thoroughness, consistency, and strictness in applying methods or standards. ... "
+        "Definition Using the right process.")
+    assert "The degree to which" not in result.questions[0].answer_evidence
+
+
+def test_replay_heading_led_span_supports_a_summary_answer():
+    text = ("7. Sustainability \u2022 Engineers should consider the environmental impact of their work and strive "
+            "to promote sustainable practices. \u2022 This involves minimizing waste, conserving resources, and "
+            "designing solutions that are environmentally friendly.")
+    result = _generate_single(
+        text, "Which of the following describes the principle of Sustainability in engineering practices?",
+        "Considering the environmental impact of work and striving to promote sustainable practices by "
+        "minimizing waste, conserving resources, and designing environmentally friendly solutions.",
+        "This involves minimizing waste, conserving resources, and designing solutions that are "
+        "environmentally friendly.")
+
+    assert result.questions[0].answer_evidence.startswith("Sustainability Engineers should consider")

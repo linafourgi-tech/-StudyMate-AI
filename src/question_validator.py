@@ -36,6 +36,9 @@ _TERM_ALIASES = {
 # so these words must occur exactly rather than by stem ("not" vs "note").
 _NEGATIONS = {"not", "no", "never", "nor", "cannot", "without", "neither", "none"}
 _MIN_QUOTE_WORDS = 2
+# Words that open a sentence continuing the previous sentence's subject
+# ("Engineers must be honest. This includes being truthful ...").
+_ANAPHORS = {"this", "these", "that", "those", "it", "its", "they", "their", "such"}
 # Acronyms whose expansions differ only in word order: each expansion is
 # matched as a complete ordered phrase, never as loose words.
 _ACRONYM_PHRASES = {
@@ -170,7 +173,9 @@ class _Passage:
 
     A unit is a sentence, clause, table cell or list item: it begins after
     sentence punctuation or a bullet, or at a word that does not start in
-    lower case (a new cell or item), and ends where the next unit begins.
+    lower case (a new cell or item), and ends where the next unit begins. The
+    passage's own first and last words follow the same rules, because a
+    chunk may start or stop in the middle of a sentence.
     """
 
     words: list[str]
@@ -184,14 +189,14 @@ def _passage(text: str) -> _Passage:
     if len(raw) != len(words):  # normalisation changed the word count: no unit data
         offsets = range(len(words) + 1)
         return _Passage(words, frozenset(offsets), frozenset(offsets))
+    normalised = unicodedata.normalize("NFKC", text)
+    # A chunk can begin or end mid-sentence ("A healthy link is" / "idle until
+    # ..."), so its edges count as unit boundaries only when the text says so:
+    # a bullet or capital at the start, sentence punctuation at the end.
     begins = [
-        index == 0
-        or bool(_UNIT_BREAK.search(text_between))
+        bool(_UNIT_BREAK.search(normalised[raw[index - 1].end() if index else 0:match.start()]))
         or not match.group()[0].islower()
-        for index, (match, text_between) in enumerate(
-            (match, unicodedata.normalize("NFKC", text)[raw[index - 1].end():match.start()] if index else "")
-            for index, match in enumerate(raw)
-        )
+        for index, match in enumerate(raw)
     ]
     starts: set[int] = set()
     ends: set[int] = set()
@@ -201,7 +206,8 @@ def _passage(text: str) -> _Passage:
             starts.add(offset)
             ends.add(offset)  # the previous unit ends where this one begins
         offset += len(word)
-    ends.add(offset)
+    if raw and _UNIT_BREAK.search(normalised[raw[-1].end():]):
+        ends.add(offset)
     return _Passage(words, frozenset(starts), frozenset(ends))
 
 
@@ -427,27 +433,63 @@ def _split_spliced_quote(evidence: str, cited: set[str], context: LectureContext
     verbatim, in order, in one cited passage, they are joined with ellipses.
     Only the model's chosen text is used: recovery never selects cells itself,
     because flattened table text no longer shows which column a cell is in.
+    A one-word row or column label ("Definition") is kept with the part after
+    it when that is still verbatim, and otherwise left out; it is never
+    attached to a cell the model did not quote.
     """
-    parts = _sentences(_strip_citation_tags(evidence, context))
+    text = _strip_citation_tags(evidence, context)
+    pieces = [piece for part in _ELLIPSIS.split(text) for piece in _sentences(part)]
+    parts: list[str] = []
+    pending = ""
+    for piece in pieces:
+        candidate = f"{pending} {piece}".strip() if pending else piece
+        if len(_words(candidate)) < _MIN_QUOTE_WORDS:
+            pending = candidate
+            continue
+        if pending and not _evidence_is_cited_quote(candidate, cited, context):
+            candidate = piece  # the label does not precede this part in the lecture
+        parts.append(candidate)
+        pending = ""
     if not 2 <= len(parts) <= 3:
         return None
     elided = " ... ".join(parts)
     return elided if _evidence_is_cited_quote(elided, cited, context) else None
 
 
+_QUOTES = "\"'\u201c\u201d\u2018\u2019\u00ab\u00bb"
+_QUOTED = re.compile(r"[\"\u201c\u00ab]([^\"\u201c\u201d\u00ab\u00bb]*)[\"\u201d\u00bb]|['\u2018]([^'\u2018\u2019]*)['\u2019]")
+_CODE_CHARACTERS = set("=[]{};\\")
+
+
+def _prose_quotes_only(text: str) -> bool:
+    """True when quotation marks only set off ordinary words in a sentence.
+
+    In ``"sus" (meaning "up" or "to stand")`` the quotes are emphasis, but in
+    ``'42'``, ``"True"`` or ``x = 'abc'`` they are syntax: the quoted value is
+    a different thing from the bare one, so its quotes must be kept.
+    """
+    if len(_words(text)) < 3 or _CODE_CHARACTERS & set(text):
+        return False
+    quoted = [first or second for first, second in _QUOTED.findall(text)]
+    return all(part.strip() and all(ch.isalpha() or ch.isspace() for ch in part) for part in quoted)
+
+
 def align_mcq_answers(quiz: Any) -> None:
     """Use the exact option text when a correct answer differs only in form.
 
-    Models sometimes add a full stop, quotation marks or change case ("Using the
-    right process." for the option "Using the right process"). When exactly one
-    option matches after ignoring case, spacing, quotation marks and trailing
-    punctuation, the answer
-    becomes that option, so validation can stay exact and grading compares
-    identical text. Any other mismatch is left for ``validate_quiz`` to reject.
+    Models sometimes add a full stop or change case ("Using the right process."
+    for the option "Using the right process"). When exactly one option matches
+    after ignoring case, spacing and trailing punctuation, the answer becomes
+    that option, so validation can stay exact and grading compares identical
+    text. Quotation marks are ignored as well only when both texts are prose
+    that uses them for emphasis (see ``_prose_quotes_only``); ``'42'`` never
+    becomes the option ``42``. Any other mismatch is left for ``validate_quiz``.
     """
-    def form(text: str) -> str:
-        unquoted = re.sub(r"[\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]", "", str(text))
-        return " ".join(unquoted.split()).rstrip(".!?;:").strip().casefold()
+    def form(text: str, unquote: bool = False) -> str:
+        text = str(text)
+        if unquote:
+            text = "".join(ch for ch in text if ch not in _QUOTES)
+        return " ".join(text.split()).rstrip(".!?;:").strip().casefold()
 
     for question in getattr(quiz, "questions", ()):
         if getattr(question, "question_type", None) != "mcq":
@@ -457,6 +499,11 @@ def align_mcq_answers(quiz: Any) -> None:
         if answer in options:
             continue
         matches = [option for option in options if form(option) == form(answer)]
+        if not matches and _prose_quotes_only(answer):
+            matches = [
+                option for option in options
+                if _prose_quotes_only(option) and form(option, True) == form(answer, True)
+            ]
         if len(matches) == 1:
             setattr(question, "correct_answer", matches[0])
 
@@ -486,7 +533,8 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
         given = _question_terms(str(getattr(question, "question", "")), cited, context)
 
         answer_evidence = str(getattr(question, "answer_evidence", "") or "")
-        if not _evidence_is_cited_quote(answer_evidence, cited, context):
+        original_is_quote = _evidence_is_cited_quote(answer_evidence, cited, context)
+        if not original_is_quote:
             spliced = _split_spliced_quote(answer_evidence, cited, context)
             if spliced is not None:
                 answer_evidence = spliced
@@ -498,22 +546,58 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
             # the answer word (a slide title "Accuracy vs." for the answer "Accuracy").
             topic = _meaningful_tokens(re.sub(r"\[[^\]]+\]", " ", str(getattr(question, "question", "")))) - answer_tokens
 
-            def relevant(text: str) -> bool:
-                return not topic or bool(topic & _meaningful_tokens(text))
+            # Recovery may repair a broken quote but must not change what it is about:
+            # question terms in the model's excerpt ("healthy" in "A healthy link is ...
+            # idle") must stay, so "A disconnected link is idle" cannot replace it. A
+            # sentence opening with "This"/"It"/... continues the previous sentence's
+            # subject, which may then supply them ("Honesty and integrity ... This
+            # includes being truthful"). A genuine quote that merely lacks support (an
+            # acronym without its full name) is not anchored: fuller cited text may
+            # replace it.
+            anchors = set() if original_is_quote else {_stem(word) for word in _words(answer_evidence)} & given
+
+            def relevant(group: Sequence[str], start: int, stop: int) -> bool:
+                text = " ".join(group[start:stop])
+                first = _words(group[start])[:1]
+                if start and first and first[0] in _ANAPHORS:
+                    text = f"{group[start - 1]} {text}"  # the sentence "This" refers to
+                stems = {_stem(word) for word in _words(text)}
+                return (not topic or bool(topic & _meaningful_tokens(text))) and anchors <= stems
 
             supported = [
-                s for s in sentences if relevant(s) and _sentence_supports_answer(answer, s, given)
+                group[index]
+                for group in by_source
+                for index in range(len(group))
+                if relevant(group, index, index + 1)
+                and _sentence_supports_answer(answer, group[index], given)
             ]
             if not supported:
                 # Consecutive sentences are still one verbatim quote; cells are
-                # never assembled from separate places.
+                # never assembled from separate places. Each sentence must carry
+                # part of the answer, so a neighbour cannot be added only to bring
+                # in the question's subject ("A healthy link is active." before
+                # "A disconnected link is idle ...").
+                answer_stems = {
+                    _stem(word) for word in _collapse_acronyms(_words(answer))
+                    if word not in _STOPWORDS and _stem(word) not in given
+                }
+
+                def carries_answer(sentence: str) -> bool:
+                    return bool(answer_stems & {_stem(word) for word in _collapse_acronyms(_words(sentence))})
+
+                def heading(sentence: str) -> bool:
+                    # A slide heading ("Sustainability") names the subject; it is not padding.
+                    return len(_words(sentence)) <= 4 and not sentence.rstrip().endswith((".", "!", "?"))
+
                 supported = [
-                    span
+                    " ".join(group[start:start + size])
                     for group in by_source
                     for size in (2, 3)
                     for start in range(len(group) - size + 1)
-                    for span in (" ".join(group[start:start + size]),)
-                    if relevant(span) and _sentence_supports_answer(answer, span, given)
+                    if (heading(group[start]) or carries_answer(group[start]))
+                    and all(carries_answer(sentence) for sentence in group[start + 1:start + size])
+                    and relevant(group, start, start + size)
+                    and _sentence_supports_answer(answer, " ".join(group[start:start + size]), given)
                 ]
             best = _closest(supported, answer_evidence, answer_tokens)
             if best is not None:

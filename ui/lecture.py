@@ -21,7 +21,8 @@ _pdf_access = Lock()
 _page_number = re.compile(r"(?:page\s+)?\d+(?:\s*/\s*\d+)?", re.I)
 _sentence_end = re.compile(r"(?<=[.!?])\s+")
 _list_marker = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]")
-_trailing_marker = re.compile(r"\s(\(?\d{1,3}[.)])$")
+_item_start = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]\s")
+_PAGE_MARGIN = 0.08  # top and bottom share of the page that holds running headers and footers
 _TEXT_FLAGS = pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE
 _PASSAGE_CHARS = 1100
 
@@ -59,12 +60,12 @@ def _page_sections(
         matched = labels.get(line.casefold())
         if matched:
             if paragraph:
-                parts.append((topic, " ".join(paragraph)))
+                parts.append((topic, "\n".join(paragraph)))
             section = topic = matched
             paragraph = []
         paragraph.append(line)
     if paragraph:
-        parts.append((topic, " ".join(paragraph)))
+        parts.append((topic, "\n".join(paragraph)))
     return parts, section
 
 
@@ -81,9 +82,10 @@ def _page_lines(page: pymupdf.Page, bookmarks: list[str]) -> list[str]:
 
     Lines follow the PDF's content order, which keeps table cells and text
     columns intact (sorting by position interleaves side-by-side columns).
-    A page-number-like line is dropped only when nothing but bare numbers
-    shares its row (page footers, slide numbers, rows of step badges), so
-    numeric table cells beside a label stay. When bookmarked
+    A row of bare numbers is dropped as a running page number or a row of
+    decorative badges, unless it has at least two cells, sits below a table
+    header in the same column and lies outside the page margins: then it is
+    table data ("1 | 12" under "Trial | Score"). When bookmarked
     headings appear on the page, each line is grouped under the nearest
     heading above it in its column, since some PDFs draw headings after the
     text they introduce.
@@ -94,17 +96,34 @@ def _page_lines(page: pymupdf.Page, bookmarks: list[str]) -> list[str]:
             text = _clean_line("".join(span["text"] for span in line["spans"]))
             if text:
                 rows.append((text, pymupdf.Rect(line["bbox"])))
-    rows = [
-        (text, box) for text, box in rows
-        if not (_page_number.fullmatch(text) and all(
-            _page_number.fullmatch(other_text)
-            for other_text, other in rows if other is not box and _same_row(box, other)
-        ))
-    ]
+    height = page.rect.height
+
+    def numeric_only_row(box: pymupdf.Rect) -> bool:
+        return all(_page_number.fullmatch(text) for text, other in rows if _same_row(box, other))
+
+    def under_table_header(box: pymupdf.Rect) -> bool:
+        # A header row has at least two cells, one of them a label, above this
+        # number in the same column ("Trial | Score" over "1 | 12").
+        return any(
+            not _page_number.fullmatch(text) and other.y1 <= box.y0 + 1 and _same_column(other, box)
+            and sum(1 for _, cell in rows if _same_row(cell, other)) >= 2
+            for text, other in rows
+        )
+
+    def running_number(text: str, box: pymupdf.Rect) -> bool:
+        if not (_page_number.fullmatch(text) and numeric_only_row(box)):
+            return False
+        in_margin = box.y1 <= height * _PAGE_MARGIN or box.y0 >= height * (1 - _PAGE_MARGIN)
+        # Table data has at least two cells per row; a lone number beside a text
+        # column is a slide number, even with a two-column block above it.
+        cells = sum(1 for _, other in rows if _same_row(box, other))
+        return in_margin or cells < 2 or not under_table_header(box)
+
+    rows = [(text, box) for text, box in rows if not running_number(text, box)]
     labels = {label.casefold() for label in bookmarks}
     headings = [(text, box) for text, box in rows if text.casefold() in labels]
     if not headings:
-        return [text for text, _ in rows]
+        return _with_visual_title(rows)
 
     def owner(box: pymupdf.Rect) -> int | None:
         above = [i for i, (_, h) in enumerate(headings) if h.y0 <= box.y0 + 1]
@@ -125,25 +144,54 @@ def _page_lines(page: pymupdf.Page, bookmarks: list[str]) -> list[str]:
     return ordered
 
 
+def _single_column(rows: list[tuple[str, pymupdf.Rect]]) -> bool:
+    """No two text lines sit side by side (columns, table cells)."""
+    return not any(
+        _same_row(a, b) and not _same_column(a, b)
+        for index, (_, a) in enumerate(rows) for _, b in rows[index + 1:]
+    )
+
+
+def _with_visual_title(rows: list[tuple[str, pymupdf.Rect]]) -> list[str]:
+    """Content order, but with a single-column page's visible title first.
+
+    Some PDFs draw a slide's body before its title. Without bookmarks the
+    title is then not the first line, and the page loses its topic. Only
+    single-column pages are changed; columns and tables keep content order.
+    """
+    texts = [text for text, _ in rows]
+    if len(rows) < 2 or not _single_column(rows):
+        return texts
+    top = min(range(len(rows)), key=lambda index: (rows[index][1].y0, rows[index][1].x0))
+    title = texts[top]
+    if top == 0 or len(title) > 80 or title.endswith((".", "?", "!")):
+        return texts
+    return [title] + texts[:top] + texts[top + 1:]
+
+
 def _passages(body: str, width: int = _PASSAGE_CHARS) -> list[str]:
     """Split a section into passages of at most ``width`` characters at sentence ends.
 
-    A citation then covers whole sentences; only a sentence longer than
-    ``width`` is wrapped at word boundaries.
+    ``body`` keeps the PDF's line breaks. A citation then covers whole
+    sentences and list items; only a sentence longer than ``width`` is
+    wrapped at word boundaries.
     """
-    sentences: list[str] = []
-    for sentence in _sentence_end.split(body):
-        if sentences and _list_marker.fullmatch(sentences[-1]):
-            sentences[-1] = f"{sentences[-1]} {sentence}"  # keep "7." with its item
+    # A line that starts with a list marker ("15. Measure ...") begins a new
+    # item; other line breaks are only wrapping. A number that ends a sentence
+    # ("The maximum score is 120.") therefore stays with its claim.
+    items: list[str] = []
+    for line in body.split("\n"):
+        if items and not _item_start.match(line):
+            items[-1] = f"{items[-1]} {line}"
         else:
-            sentences.append(sentence)
-    # An item without end punctuation leaves the next marker on its sentence
-    # ("... logbook 15."); move the marker to the item it numbers.
-    for index in range(len(sentences) - 1):
-        marker = _trailing_marker.search(sentences[index])
-        if marker:
-            sentences[index] = sentences[index][:marker.start()]
-            sentences[index + 1] = f"{marker.group(1)} {sentences[index + 1]}"
+            items.append(line)
+    sentences: list[str] = []
+    for item in items:
+        for sentence in _sentence_end.split(item):
+            if sentences and _list_marker.fullmatch(sentences[-1]):
+                sentences[-1] = f"{sentences[-1]} {sentence}"  # keep "7." with its item
+            else:
+                sentences.append(sentence)
     passages: list[str] = []
     current = ""
     for sentence in sentences:
