@@ -17,6 +17,13 @@ MCQ = {"question_id": "q1", "topic": "Stacks", "difficulty": "medium", "question
 SHORT = {"question_id": "q2", "topic": "Stacks", "difficulty": "medium", "question_type": "short", "question": "Describe LIFO.", "correct_answer": "The last item added is removed first."}
 
 class TestMCQGrading:
+    def test_distinct_sql_literals_are_graded_by_the_selected_choice(self):
+        literal = "SELECT 'first  name' FROM students"
+        other = "SELECT 'first name' FROM students"
+        question = {**MCQ, "options": [other, literal], "correct_answer": literal}
+        assert grade_mcq(question, literal)["score"] == grade_mcq(question, "B")["score"] == 1
+        assert grade_mcq(question, other)["score"] == grade_mcq(question, "A")["score"] == 0
+
     @pytest.mark.parametrize("options,key,answer,expected", [
         (["Paris", "London", "Rome"], "A", "A", 1.0),
         (["Paris", "London", "Rome"], "A", "a.", 1.0),

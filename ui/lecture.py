@@ -77,6 +77,18 @@ def _same_column(a: pymupdf.Rect, b: pymupdf.Rect) -> bool:
     return a.x0 < b.x1 and b.x0 < a.x1
 
 
+def _share_column_gaps(header: list[pymupdf.Rect], cells: list[pymupdf.Rect]) -> bool:
+    """A vertical separator can fit between every pair of columns in both rows."""
+    if len(header) != len(cells) or len(cells) < 2:
+        return False
+    header = sorted(header, key=lambda box: box.x0)
+    cells = sorted(cells, key=lambda box: box.x0)
+    return all(
+        max(header[i].x1, cells[i].x1) < min(header[i + 1].x0, cells[i + 1].x0)
+        for i in range(len(cells) - 1)
+    )
+
+
 def _page_lines(page: pymupdf.Page, bookmarks: list[str]) -> list[str]:
     """Clean text lines of a page in reading order.
 
@@ -98,26 +110,32 @@ def _page_lines(page: pymupdf.Page, bookmarks: list[str]) -> list[str]:
                 rows.append((text, pymupdf.Rect(line["bbox"])))
     height = page.rect.height
 
-    def numeric_only_row(box: pymupdf.Rect) -> bool:
-        return all(_page_number.fullmatch(text) for text, other in rows if _same_row(box, other))
-
-    def under_table_header(box: pymupdf.Rect) -> bool:
-        # A header row has at least two cells, one of them a label, above this
-        # number in the same column ("Trial | Score" over "1 | 12").
+    def under_table_header(box: pymupdf.Rect, cells: list[pymupdf.Rect]) -> bool:
+        labels = [other for text, other in rows if other.y1 <= box.y0 + 1 and not _page_number.fullmatch(text)]
+        if not labels:
+            return False
+        # The ink of a right-aligned value need not overlap its left-aligned label.
+        nearest = max(labels, key=lambda other: other.y1)
+        header = [cell for _, cell in rows if _same_row(cell, nearest)]
+        if _share_column_gaps(header, cells):
+            return True
+        # Keep the per-cell check for sparse tables with missing cells.
         return any(
-            not _page_number.fullmatch(text) and other.y1 <= box.y0 + 1 and _same_column(other, box)
+            _same_column(other, box)
             and sum(1 for _, cell in rows if _same_row(cell, other)) >= 2
-            for text, other in rows
+            for other in labels
         )
 
     def running_number(text: str, box: pymupdf.Rect) -> bool:
-        if not (_page_number.fullmatch(text) and numeric_only_row(box)):
+        if not _page_number.fullmatch(text):
+            return False
+        row = [(value, cell) for value, cell in rows if _same_row(box, cell)]
+        if any(not _page_number.fullmatch(value) for value, _ in row):
             return False
         in_margin = box.y1 <= height * _PAGE_MARGIN or box.y0 >= height * (1 - _PAGE_MARGIN)
         # Table data has at least two cells per row; a lone number beside a text
         # column is a slide number, even with a two-column block above it.
-        cells = sum(1 for _, other in rows if _same_row(box, other))
-        return in_margin or cells < 2 or not under_table_header(box)
+        return in_margin or len(row) < 2 or not under_table_header(box, [cell for _, cell in row])
 
     rows = [(text, box) for text, box in rows if not running_number(text, box)]
     labels = {label.casefold() for label in bookmarks}

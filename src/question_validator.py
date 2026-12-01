@@ -50,7 +50,7 @@ _CHUNK_POSITION = re.compile(r"(?P<prefix>.*)p(?P<page>\d+)-c(?P<index>\d+)")
 # Han and kana scripts are written without spaces, so each character is a word.
 _UNSPACED = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
 _WORD = re.compile(rf"[{_UNSPACED}]|[^\W_{_UNSPACED}]+")
-_UNIT_BREAK = re.compile(r"[.!?:;\u2022\u25aa\u25e6\u2023\u25cf\u25a0\u27a2\u25ba]|\n")
+_UNIT_BREAK = re.compile(r"[.!?:;\u3002\uff01\uff1f\u061b\u061f\u2022\u25aa\u25e6\u2023\u25cf\u25a0\u27a2\u25ba]|\n")
 _ELLIPSIS = re.compile(r"\.{3,}|\u2026")
 _BRACKETED = re.compile(r"\[\s*([^\[\]]+?)\s*\]")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?\u3002\uff01\uff1f])\s+|\n+|\s*[\u2022\u25aa\u25e6\u2023\u25cf\u25a0\u27a2\u25ba]\s*")
@@ -171,11 +171,8 @@ def _follows_in_lecture(previous: LectureChunk, chunk: LectureChunk) -> bool:
 class _Passage:
     """Words of cited lecture text, with the word offsets where units begin and end.
 
-    A unit is a sentence, clause, table cell or list item: it begins after
-    sentence punctuation or a bullet, or at a word that does not start in
-    lower case (a new cell or item), and ends where the next unit begins. The
-    passage's own first and last words follow the same rules, because a
-    chunk may start or stop in the middle of a sentence.
+    Punctuation, bullets and line breaks delimit units in the source. A
+    capital inside a sentence may be a name or a technical term.
     """
 
     words: list[str]
@@ -183,35 +180,38 @@ class _Passage:
     unit_ends: frozenset[int]
 
 
-def _passage(text: str) -> _Passage:
-    words = _words(text)
-    raw = list(_WORD.finditer(unicodedata.normalize("NFKC", text)))
-    if len(raw) != len(words):  # normalisation changed the word count: no unit data
-        offsets = range(len(words) + 1)
-        return _Passage(words, frozenset(offsets), frozenset(offsets))
-    normalised = unicodedata.normalize("NFKC", text)
-    # A chunk can begin or end mid-sentence ("A healthy link is" / "idle until
-    # ..."), so its edges count as unit boundaries only when the text says so:
-    # a bullet or capital at the start, sentence punctuation at the end.
-    begins = [
-        bool(_UNIT_BREAK.search(normalised[raw[index - 1].end() if index else 0:match.start()]))
-        or not match.group()[0].islower()
-        for index, match in enumerate(raw)
-    ]
+def _passage(text: str, labels: frozenset[str]) -> _Passage:
+    units = _UNIT_BREAK.split(unicodedata.normalize("NFKC", text))
+    words: list[str] = []
     starts: set[int] = set()
     ends: set[int] = set()
     offset = 0
-    for index, word in enumerate(words):
-        if begins[index]:
+    for index, unit in enumerate(units):
+        unit_words = _words(unit)
+        if not unit_words:
+            continue
+        # A chunk may start mid-sentence. Capitalization is relevant only
+        # at its first word; an internal ACTIVE or IDLE remains in its clause.
+        first_word = _WORD.search(unit)
+        if index or (first_word and not first_word.group()[0].islower()):
             starts.add(offset)
-            ends.add(offset)  # the previous unit ends where this one begins
-        offset += len(word)
-    if raw and _UNIT_BREAK.search(normalised[raw[-1].end():]):
-        ends.add(offset)
+        # A flattened cell can start with a row label named in the question,
+        # e.g. "Definition Using the right process." Only the start of the
+        # cell value is licensed here; the label never ends the previous claim.
+        fields = unit.split(maxsplit=1)
+        if (len(fields) == 2 and fields[0].isalpha() and fields[0].istitle()
+                and _stem(unit_words[0]) in labels and fields[1][0].isupper()):
+            starts.add(offset + len(unit_words[0]))
+        words.extend(unit_words)
+        offset += sum(map(len, unit_words))
+        if index < len(units) - 1:
+            ends.add(offset)
     return _Passage(words, frozenset(starts), frozenset(ends))
 
 
-def _source_passages(sources: Sequence[LectureChunk], context: LectureContext) -> list[_Passage]:
+def _source_passages(
+    sources: Sequence[LectureChunk], context: LectureContext, labels: frozenset[str],
+) -> list[_Passage]:
     """Passages of the cited text, joining chunks the PDF reader split mid-passage.
 
     Two cited chunks are joined only when they were adjacent in the prompt,
@@ -234,7 +234,7 @@ def _source_passages(sources: Sequence[LectureChunk], context: LectureContext) -
         else:
             texts.append(chunk.text)
         previous = chunk
-    return [_passage(text) for text in texts]
+    return [_passage(text, labels) for text in texts]
 
 
 def _find_words(
@@ -268,7 +268,47 @@ def _find_words(
     return -1
 
 
-def _evidence_is_cited_quote(evidence: str, cited_ids: set[str], context: LectureContext) -> bool:
+def _parallel_field_quote(parts: list[list[str]], sources: Sequence[LectureChunk], labels: frozenset[str]) -> bool:
+    """Recognize the same field in successive flattened records.
+
+    In "Finalist Red House Alternate ..." and "Finalist Green House Alternate
+    ...", the repeated Finalist/Alternate columns delimit both values. An
+    isolated uppercase word within a sentence provides no such evidence.
+    """
+    field = parts[0][0]
+    if _stem(field) not in labels or any(part[0] != field for part in parts):
+        return False
+
+    # For each following header, remember the next excerpt and the earliest
+    # position where it could occur without overlapping the previous one.
+    matched: dict[str, tuple[int, int]] = {}
+    base = 0
+    for source in sources:
+        tokens = _WORD.findall(unicodedata.normalize("NFKC", source.text))
+        words = [token.casefold() for token in tokens]
+        for start, word in enumerate(words):
+            if word != field or not tokens[start][0].isupper():
+                continue
+            # Descending order ensures one record cannot satisfy two excerpts.
+            for index in reversed(range(len(parts))):
+                end = start + len(parts[index])
+                if end >= len(words) or words[start:end] != parts[index]:
+                    continue
+                following = words[end]
+                if not tokens[end][0].isupper() or following in _STOPWORDS or following == field:
+                    continue
+                next_index, earliest = matched.get(following, (0, 0))
+                if next_index == index and base + start >= earliest:
+                    if index + 1 == len(parts):
+                        return True
+                    matched[following] = (index + 1, base + end)
+        base += len(words)
+    return False
+
+
+def _evidence_is_cited_quote(
+    evidence: str, cited_ids: set[str], context: LectureContext, labels: frozenset[str] = frozenset(),
+) -> bool:
     """Require evidence to be a verbatim excerpt of the cited chunks.
 
     Words are compared in order, independent of case, accents, punctuation,
@@ -284,7 +324,8 @@ def _evidence_is_cited_quote(evidence: str, cited_ids: set[str], context: Lectur
     parts = [part for part in parts if part]
     if not parts or any(len(part) < _MIN_QUOTE_WORDS for part in parts):
         return False
-    passages = _source_passages(_cited_sources(cited_ids, context), context)
+    sources = _cited_sources(cited_ids, context)
+    passages = _source_passages(sources, context, labels)
     if len(parts) == 1:
         return any(_find_words(passage.words, parts[0]) != -1 for passage in passages)
 
@@ -308,7 +349,7 @@ def _evidence_is_cited_quote(evidence: str, cited_ids: set[str], context: Lectur
                 position = end
         return False
 
-    return find_from(0, 0, 0)
+    return find_from(0, 0, 0) or _parallel_field_quote(parts, sources, labels)
 
 
 def _answer_has_evidence(
@@ -424,7 +465,9 @@ def _closest(candidates: Sequence[str], attempt: str, target: set[str]) -> str |
     )
 
 
-def _split_spliced_quote(evidence: str, cited: set[str], context: LectureContext) -> str | None:
+def _split_spliced_quote(
+    evidence: str, cited: set[str], context: LectureContext, given: frozenset[str],
+) -> str | None:
     """Mark the omissions in a quote the model spliced from separate cells.
 
     Tables and side-by-side columns put the parts of one answer in separate
@@ -453,12 +496,66 @@ def _split_spliced_quote(evidence: str, cited: set[str], context: LectureContext
     if not 2 <= len(parts) <= 3:
         return None
     elided = " ... ".join(parts)
-    return elided if _evidence_is_cited_quote(elided, cited, context) else None
+    return elided if _evidence_is_cited_quote(elided, cited, context, given) else None
 
 
 _QUOTES = "\"'\u201c\u201d\u2018\u2019\u00ab\u00bb"
 _QUOTED = re.compile(r"[\"\u201c\u00ab]([^\"\u201c\u201d\u00ab\u00bb]*)[\"\u201d\u00bb]|['\u2018]([^'\u2018\u2019]*)['\u2019]")
 _CODE_CHARACTERS = set("=[]{};\\")
+_SQL_CONTEXT = re.compile(r"\bsql(?:ite)?\b", re.I)
+_SQL_STATEMENT = re.compile(
+    r"^\s*select\s+(?:(?:all|distinct)\s+)?(?:['\"(]|[\w.*]+\s+(?:as\s+\w+\s+)?from\b)"
+    r"|\b(?:insert\s+into|delete\s+from|create\s+table|alter\s+table)\b|^\s*update\b.+?\bset\b",
+    re.I | re.S,
+)
+_SQL_QUOTED = re.compile(r"""('(?:''|[^'])*'|"(?:""|[^"])*")""")
+
+
+def _is_sql_mcq(question: Any, answer: str, options: Sequence[str]) -> bool:
+    choices = (answer, *options)
+    if not any("'" in text or '"' in text for text in choices):
+        return False
+    prompt = str(getattr(question, "question", ""))
+    sql_context = _SQL_CONTEXT.search(f"{getattr(question, 'topic', '')} {prompt}")
+    asks_for_code = re.search(r"\b(?:quer(?:y|ies)|statement|expression|literal|identifier|syntax)\b", prompt, re.I)
+    return bool(sql_context and asks_for_code) or any(_SQL_STATEMENT.search(text) for text in choices)
+
+
+def _sql_option_key(text: str) -> str:
+    """Normalize SQL keyword case and spacing while preserving quoted values and identifiers."""
+    return "".join(
+        part if index % 2 else re.sub(r"\s+", " ", part.casefold())
+        for index, part in enumerate(_SQL_QUOTED.split(text))
+    ).strip()
+
+
+def _sql_quote_conflict(answer: str, evidence: str, sources: Sequence[LectureChunk]) -> bool:
+    """Reject a grounding match that is possible only after changing a SQL literal or identifier."""
+    query = _sql_option_key(answer)
+    if not _SQL_STATEMENT.match(query):
+        return False
+
+    verb = re.compile(r"\b" + re.escape(query.split()[0]) + r"\b", re.I)
+
+    def without_quotes(text: str) -> str:
+        return " ".join(text.replace("'", "").replace('"', "").casefold().split())
+
+    loose_query = without_quotes(query)
+
+    def conflicts(excerpts: Sequence[str]) -> bool:
+        variant = False
+        for excerpt in excerpts:
+            for start in verb.finditer(excerpt):
+                # Start at the SQL verb to skip narrative quotes enclosing the whole statement.
+                sql = _sql_option_key(excerpt[start.start():])
+                if sql.startswith(query):
+                    return False
+                if without_quotes(sql).startswith(loose_query):
+                    variant = True
+        return variant
+
+    # A provider may already have dropped the quotes when it transcribed its evidence.
+    return conflicts([evidence]) or conflicts([source.text for source in sources])
 
 
 def _prose_quotes_only(text: str) -> bool:
@@ -498,8 +595,11 @@ def align_mcq_answers(quiz: Any) -> None:
         options = [str(option) for option in getattr(question, "options", ())]
         if answer in options:
             continue
-        matches = [option for option in options if form(option) == form(answer)]
-        if not matches and _prose_quotes_only(answer):
+        sql = _is_sql_mcq(question, answer, options)
+        key = _sql_option_key if sql else form
+        answer_key = key(answer)
+        matches = [option for option in options if key(option) == answer_key]
+        if not matches and not sql and _prose_quotes_only(answer):
             matches = [
                 option for option in options
                 if _prose_quotes_only(option) and form(option, True) == form(answer, True)
@@ -533,14 +633,14 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
         given = _question_terms(str(getattr(question, "question", "")), cited, context)
 
         answer_evidence = str(getattr(question, "answer_evidence", "") or "")
-        original_is_quote = _evidence_is_cited_quote(answer_evidence, cited, context)
+        original_is_quote = _evidence_is_cited_quote(answer_evidence, cited, context, given)
         if not original_is_quote:
-            spliced = _split_spliced_quote(answer_evidence, cited, context)
+            spliced = _split_spliced_quote(answer_evidence, cited, context, given)
             if spliced is not None:
                 answer_evidence = spliced
                 setattr(question, "answer_evidence", spliced)
                 repaired.append(f"{getattr(question, 'question_id', '?')}:answer-ellipsis")
-        if not (_evidence_is_cited_quote(answer_evidence, cited, context)
+        if not (_evidence_is_cited_quote(answer_evidence, cited, context, given)
                 and _answer_has_evidence(answer, answer_evidence, given=given)):
             # Chosen evidence must also be about the question, not merely contain
             # the answer word (a slide title "Accuracy vs." for the answer "Accuracy").
@@ -724,7 +824,9 @@ def validate_quiz(
                 issues.append(QuizValidationIssue(
                     "duplicate_options", "MCQ options must be distinct.", question_id,
                 ))
-            if str(q.correct_answer).strip().casefold() not in {o.casefold() for o in options}:
+            answer = str(q.correct_answer).strip()
+            key = _sql_option_key if _is_sql_mcq(q, answer, options) else str.casefold
+            if key(answer) not in {key(o) for o in options}:
                 issues.append(QuizValidationIssue(
                     "answer_not_option", "Correct answer must exactly match one option.", question_id,
                 ))
@@ -775,19 +877,20 @@ def validate_quiz(
                 "Question wording is not supported by its cited lecture chunk.", question_id,
             ))
 
+        given = _question_terms(str(q.question), set(cited_chunks), context)
         if not answer_evidence:
             issues.append(QuizValidationIssue(
                 "missing_answer_evidence", "Answer needs a supporting lecture excerpt.", question_id,
             ))
-        elif not _evidence_is_cited_quote(answer_evidence, set(cited_chunks), context):
+        elif not _evidence_is_cited_quote(answer_evidence, set(cited_chunks), context, given):
             issues.append(QuizValidationIssue(
                 "answer_evidence_not_cited",
                 "Answer evidence must quote one of the cited lecture chunks.", question_id,
             ))
-        elif not _answer_has_evidence(
-            correct_answer, answer_evidence,
-            given=_question_terms(str(q.question), set(cited_chunks), context),
-        ):
+        elif (not _answer_has_evidence(correct_answer, answer_evidence, given=given)
+              or (q.question_type == "mcq" and _sql_quote_conflict(
+                  correct_answer, answer_evidence, _cited_sources(set(cited_chunks), context),
+              ))):
             issues.append(QuizValidationIssue(
                 "answer_unsupported",
                 "Correct answer has too little meaningful overlap with its cited evidence.", question_id,

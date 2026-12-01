@@ -44,38 +44,37 @@ def _required(item: Any, key: str) -> Any:
     return value
 
 
-def _canonical_option(answer: Any, options: Sequence[Any]) -> str:
-    """Resolve exact option text first, then interpret matching labels/letters."""
+def _canonical_option(answer: Any, options: Sequence[Any]) -> int | str:
+    """Resolve displayed options and their labels to the same choice index."""
     raw = str(answer or "").strip()
     normalized = _normalise_answer(raw)
+    displayed = [str(option).strip() for option in options]
+    # The UI submits the displayed string. Quoted code can differ only in
+    # internal spaces, so never normalize away the identity of this choice.
+    if raw in displayed:
+        return displayed.index(raw)
 
-    def option_value(index: int) -> tuple[str, str | None]:
-        text = str(options[index]).strip()
-        match = re.match(r"^\(?([A-Za-z])\)?[.)]\s*(.+)$", text)
-        if match and ord(match.group(1).upper()) - ord("A") == index:
-            return _normalise_answer(match.group(2)), _normalise_answer(text)
-        return _normalise_answer(text), None
-
-    # Exact option strings take precedence over interpreting an initial such as
-    # "E." or "T." as a choice label. Labels printed on options are aliases
-    # only when the letter agrees with that option's position.
-    for index, option in enumerate(options):
-        value, printed = option_value(index)
-        if normalized == _normalise_answer(option):
-            return value
-        if printed is not None and normalized == value:
-            return value
+    matches = []
+    for index, option in enumerate(displayed):
+        aliases = [option]
+        prefix = re.match(r"^\(?([A-Za-z])\)?[.)]\s*(.+)$", option)
+        if prefix and ord(prefix.group(1).upper()) - ord("A") == index:
+            aliases.append(prefix.group(2))
+        if any(normalized == _normalise_answer(alias) for alias in aliases):
+            matches.append(index)
+    if len(matches) == 1:
+        return matches[0]
 
     match = re.fullmatch(r"\(?([A-Za-z])\)?[.)]?", raw)
     if match:
         index = ord(match.group(1).upper()) - ord("A")
         if 0 <= index < len(options):
-            return option_value(index)[0]
+            return index
     match = re.fullmatch(r"\(?([A-Za-z])\)?[.)]\s*(.+)", raw)
     if match:
         index = ord(match.group(1).upper()) - ord("A")
         if 0 <= index < len(options):
-            return option_value(index)[0]
+            return index
     return normalized
 
 
