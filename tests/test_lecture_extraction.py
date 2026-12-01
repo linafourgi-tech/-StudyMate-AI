@@ -143,3 +143,105 @@ def test_answer_outside_the_cited_passage_is_still_rejected(lecture):
     codes = {issue.code for issue in validate_quiz(quiz, plan, context)}
 
     assert "answer_evidence_not_cited" in codes
+
+
+# --- PR #11 review: Mohammad Bashli's reader findings ---------------------------------
+
+def _pdf(build) -> bytes:
+    with pymupdf.open() as doc:
+        build(doc)
+        return doc.tobytes()
+
+
+def _score_table(doc: pymupdf.Document) -> None:
+    """A Trial | Score table with each cell a separate text object, plus a page footer."""
+    page = doc.new_page()
+    page.insert_text((72, 60), "Results", fontsize=18)
+    for row, (trial, score) in enumerate((("Trial", "Score"), ("Alpha", "12"), ("Beta", "34"))):
+        page.insert_text((72, 110 + 20 * row), trial, fontsize=11)
+        page.insert_text((250, 110 + 20 * row), score, fontsize=11)
+    page.insert_text((300, 820), "1", fontsize=9)
+
+
+def test_review_numeric_table_cells_survive_while_the_page_footer_is_removed():
+    chunk, = read_lecture("scores.pdf", _pdf(_score_table)).chunks
+
+    assert "Alpha 12" in chunk.text and "Beta 34" in chunk.text
+    assert not chunk.text.rstrip().endswith(" 1")
+
+
+def test_review_quiz_citing_a_numeric_table_cell_is_accepted():
+    chunk, = read_lecture("scores.pdf", _pdf(_score_table)).chunks
+    plan = QuizPlan(difficulty=Difficulty.MEDIUM, focus_topics=[chunk.topic], num_questions=1,
+                    reason="Test plan", topic_allocation={chunk.topic: 1})
+    question = {
+        "question_id": "q1", "topic": chunk.topic, "difficulty": "medium", "question_type": "short",
+        "question": f"What score did trial Alpha get in the results? [{chunk.chunk_id}]", "options": [],
+        "correct_answer": "12", "cited_chunks": [chunk.chunk_id],
+        "question_evidence": "Alpha 12", "answer_evidence": "Alpha 12",
+    }
+    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+
+    result = generate_quiz(plan, [chunk], service=service, short_answer_count=1)
+
+    assert result.questions[0].answer_evidence == "Alpha 12"
+
+
+def test_review_row_of_bare_number_badges_is_dropped_like_a_footer():
+    def badges(doc: pymupdf.Document) -> None:
+        page = doc.new_page()
+        for column, name in enumerate(("Product", "Process", "Service")):
+            x = 72 + 150 * column
+            page.insert_text((x, 160), f"{name} innovation improves value.", fontsize=9)
+            page.insert_text((x, 130), f"0{column + 1}", fontsize=16)  # drawn after its text
+
+    chunk, = read_lecture("badges.pdf", _pdf(badges)).chunks
+
+    assert not re.search(r"\b0[123]\b", chunk.text)
+    assert "Process innovation improves value." in chunk.text
+
+
+def _bookmarked_slide(doc: pymupdf.Document) -> None:
+    """Both paragraphs are drawn first; each heading is placed above its paragraph afterwards."""
+    page = doc.new_page()
+    page.insert_text((72, 140), "A stack removes the most recently added item first.", fontsize=11)
+    page.insert_text((72, 260), "A queue removes the earliest added item first.", fontsize=11)
+    page.insert_text((72, 110), "Stacks", fontsize=16)
+    page.insert_text((72, 230), "Queues", fontsize=16)
+    doc.set_toc([[1, "Stacks", 1], [1, "Queues", 1]])
+
+
+def test_review_bookmarked_headings_drawn_after_their_text_keep_their_paragraphs():
+    chunks = read_lecture("bookmarked.pdf", _pdf(_bookmarked_slide)).chunks
+
+    assert [(c.topic, c.text) for c in chunks] == [
+        ("Stacks", "Stacks A stack removes the most recently added item first."),
+        ("Queues", "Queues A queue removes the earliest added item first."),
+    ]
+
+
+def test_review_topic_filtered_quiz_keeps_the_bookmarked_source_paragraph():
+    from src.prompts import chunks_for_topics
+
+    chunks = read_lecture("bookmarked.pdf", _pdf(_bookmarked_slide)).chunks
+
+    stacks, = chunks_for_topics(chunks, "Stacks")
+    assert "most recently added item" in stacks.text
+
+
+def test_review_numbered_marker_stays_with_its_item_at_a_passage_split():
+    def steps(doc: pymupdf.Document) -> None:
+        page = doc.new_page()
+        for n in range(1, 31):
+            page.insert_text(
+                (40, 40 + 24 * n),
+                f"{n}. Measure the sample at station {n} and record the reading in the logbook",
+                fontsize=7,
+            )
+
+    passages = [c.text for c in read_lecture("steps.pdf", _pdf(steps)).chunks]
+
+    assert len(passages) > 1
+    assert not any(re.search(r"\s\d{1,3}\.$", p) for p in passages)
+    for n in range(1, 31):
+        assert sum(f"{n}. Measure the sample at station {n} " in p for p in passages) == 1

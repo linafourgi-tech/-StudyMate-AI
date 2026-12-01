@@ -5,7 +5,6 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from itertools import combinations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -20,6 +19,9 @@ _STOPWORDS = {
     "into", "is", "it", "of", "on", "or", "the", "to", "what", "when",
     "which", "who", "why", "with", "does", "do", "did", "this", "that",
     "these", "those", "according", "lecture", "material", "provided",
+    "be", "been", "being", "was", "were",
+    "they", "them", "their", "its", "while", "whereas", "also",
+    "along", "besides", "additionally", "furthermore",
 }
 _TERM_ALIASES = {
     "newest": {"last", "latest"},
@@ -30,10 +32,22 @@ _TERM_ALIASES = {
     "focusing": {"focus"},
     "focus": {"focusing"},
 }
+# Negation decides whether an answer agrees with or contradicts its evidence,
+# so these words must occur exactly rather than by stem ("not" vs "note").
+_NEGATIONS = {"not", "no", "never", "nor", "cannot", "without", "neither", "none"}
 _MIN_QUOTE_WORDS = 2
+# Acronyms whose expansions differ only in word order: each expansion is
+# matched as a complete ordered phrase, never as loose words.
+_ACRONYM_PHRASES = {
+    ("last", "in", "first", "out"): "lifo",
+    ("first", "in", "first", "out"): "fifo",
+}
+# Chunk IDs from the lecture readers: "<prefix>p<page>-c<index>" (Role 2 and Role 6).
+_CHUNK_POSITION = re.compile(r"(?P<prefix>.*)p(?P<page>\d+)-c(?P<index>\d+)")
 # Han and kana scripts are written without spaces, so each character is a word.
 _UNSPACED = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
 _WORD = re.compile(rf"[{_UNSPACED}]|[^\W_{_UNSPACED}]+")
+_UNIT_BREAK = re.compile(r"[.!?:;\u2022\u25aa\u25e6\u2023\u25cf\u25a0\u27a2\u25ba]|\n")
 _ELLIPSIS = re.compile(r"\.{3,}|\u2026")
 _BRACKETED = re.compile(r"\[\s*([^\[\]]+?)\s*\]")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?\u3002\uff01\uff1f])\s+|\n+|\s*[\u2022\u25aa\u25e6\u2023\u25cf\u25a0\u27a2\u25ba]\s*")
@@ -52,14 +66,69 @@ def _words(value: str) -> list[str]:
     return _WORD.findall("".join(char for char in text if not unicodedata.combining(char)))
 
 
+def _collapse_acronyms(words: Sequence[str]) -> list[str]:
+    """Replace ``last in first out`` with ``lifo`` (and ``first in first out``
+    with ``fifo``), with an optional trailing ``order``/``ordering``.
+
+    The two phrases share their words, so comparing them word by word would
+    let a FIFO answer match LIFO evidence.
+    """
+    collapsed: list[str] = []
+    index = 0
+    while index < len(words):
+        for phrase, acronym in _ACRONYM_PHRASES.items():
+            if tuple(words[index:index + len(phrase)]) == phrase:
+                collapsed.append(acronym)
+                index += len(phrase)
+                break
+        else:
+            collapsed.append(words[index])
+            index += 1
+        if collapsed[-1] in _ACRONYM_PHRASES.values() and index < len(words) and words[index] in {"order", "ordering"}:
+            index += 1
+    return collapsed
+
+
 def _meaningful_tokens(value: str) -> set[str]:
-    tokens = set(_words(value))
+    tokens = set(_collapse_acronyms(_words(value)))
     tokens.update(
         token[:-1] for token in tuple(tokens)
         if len(token) > 4 and token.endswith("s") and not token.endswith("ss")
     )
     tokens = tokens - _STOPWORDS
     return tokens | {alias for token in tokens for alias in _TERM_ALIASES.get(token, ())}
+
+
+def _stem(word: str) -> str:
+    """Conservative English stem so inflections of one word compare equal.
+
+    ``includes``/``including``, ``minimize``/``minimizing`` and ``take``/
+    ``taking`` share a stem; different words do not. Words of other scripts
+    pass through unchanged apart from the ASCII suffix rules never matching.
+    """
+    if len(word) <= 2:
+        return word
+    for suffix, replacement in (("ies", "y"), ("sses", "ss"), ("ches", "ch"), ("shes", "sh"),
+                                ("xes", "x"), ("zes", "z")):
+        if word.endswith(suffix):
+            word = word[:-len(suffix)] + replacement
+            break
+    else:
+        if word.endswith("s") and not word.endswith(("ss", "us", "is")):
+            word = word[:-1]
+    for suffix in ("ition", "ation"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 4:
+            word = word[:-len(suffix)]  # definition -> defin, information -> inform
+            break
+    for suffix in ("ing", "ed"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 2:
+            word = word[:-len(suffix)]
+            break
+    if word.endswith("e") and len(word) >= 3:
+        word = word[:-1]
+    if len(word) > 3 and word[-1] == word[-2] and word[-1] not in "lsz":
+        word = word[:-1]  # running -> run
+    return word
 
 
 def _strip_citation_tags(text: str, context: LectureContext) -> str:
@@ -77,38 +146,101 @@ def _cited_sources(cited_ids: set[str], context: LectureContext) -> list[Lecture
     return [chunk for chunk in context.included if chunk.chunk_id in original_ids]
 
 
-def _source_passages(sources: Sequence[LectureChunk], context: LectureContext) -> list[list[str]]:
-    """Word lists of the cited text, joining chunks the PDF reader split mid-passage.
+def _follows_in_lecture(previous: LectureChunk, chunk: LectureChunk) -> bool:
+    """True when ``chunk`` is the next passage after ``previous`` in the lecture itself.
 
-    Two cited chunks are joined only when they were adjacent in the prompt and
-    come from the same file on the same or the next page, so a quote can never
-    be assembled from unrelated parts of the lecture.
+    Topic filtering can place ``p1-c1`` and ``p1-c3`` side by side in a prompt;
+    joining them would invent text the lecture never contained. Adjacency is
+    read from the readers' IDs, and only within a page, because the selected
+    chunks do not show whether ``previous`` was the last passage of its page.
+    """
+    before = _CHUNK_POSITION.fullmatch(previous.chunk_id)
+    after = _CHUNK_POSITION.fullmatch(chunk.chunk_id)
+    return bool(
+        before and after
+        and before["prefix"] == after["prefix"]
+        and before["page"] == after["page"]
+        and int(after["index"]) == int(before["index"]) + 1
+    )
+
+
+@dataclass(frozen=True)
+class _Passage:
+    """Words of cited lecture text, with the word offsets where units begin and end.
+
+    A unit is a sentence, clause, table cell or list item: it begins after
+    sentence punctuation or a bullet, or at a word that does not start in
+    lower case (a new cell or item), and ends where the next unit begins.
+    """
+
+    words: list[str]
+    unit_starts: frozenset[int]
+    unit_ends: frozenset[int]
+
+
+def _passage(text: str) -> _Passage:
+    words = _words(text)
+    raw = list(_WORD.finditer(unicodedata.normalize("NFKC", text)))
+    if len(raw) != len(words):  # normalisation changed the word count: no unit data
+        offsets = range(len(words) + 1)
+        return _Passage(words, frozenset(offsets), frozenset(offsets))
+    begins = [
+        index == 0
+        or bool(_UNIT_BREAK.search(text_between))
+        or not match.group()[0].islower()
+        for index, (match, text_between) in enumerate(
+            (match, unicodedata.normalize("NFKC", text)[raw[index - 1].end():match.start()] if index else "")
+            for index, match in enumerate(raw)
+        )
+    ]
+    starts: set[int] = set()
+    ends: set[int] = set()
+    offset = 0
+    for index, word in enumerate(words):
+        if begins[index]:
+            starts.add(offset)
+            ends.add(offset)  # the previous unit ends where this one begins
+        offset += len(word)
+    ends.add(offset)
+    return _Passage(words, frozenset(starts), frozenset(ends))
+
+
+def _source_passages(sources: Sequence[LectureChunk], context: LectureContext) -> list[_Passage]:
+    """Passages of the cited text, joining chunks the PDF reader split mid-passage.
+
+    Two cited chunks are joined only when they were adjacent in the prompt,
+    come from the same file and directly follow each other in the lecture
+    (see ``_follows_in_lecture``), so a quote can never be assembled from
+    separate parts of the lecture.
     """
     positions = {chunk.chunk_id: index for index, chunk in enumerate(context.included)}
-    passages: list[list[str]] = []
+    texts: list[str] = []
     previous: LectureChunk | None = None
     for chunk in sources:
         continues = (
             previous is not None
             and positions[chunk.chunk_id] == positions[previous.chunk_id] + 1
             and chunk.source == previous.source
-            and chunk.page is not None and previous.page is not None
-            and 0 <= chunk.page - previous.page <= 1
+            and _follows_in_lecture(previous, chunk)
         )
         if continues:
-            passages[-1].extend(_words(chunk.text))
+            texts[-1] = f"{texts[-1]} {chunk.text}"
         else:
-            passages.append(_words(chunk.text))
+            texts.append(chunk.text)
         previous = chunk
-    return passages
+    return [_passage(text) for text in texts]
 
 
-def _find_words(source: Sequence[str], quote: Sequence[str], start: int = 0) -> int:
+def _find_words(
+    source: Sequence[str], quote: Sequence[str], start: int = 0,
+    unit_starts: frozenset[int] | None = None, unit_ends: frozenset[int] | None = None,
+) -> int:
     """Find ``quote`` in ``source`` at word boundaries, from character ``start``.
 
     Spacing is ignored inside the match, so ``Inser- tion`` in PDF text matches
     a quoted ``Insertion`` and ``O(n2)`` matches ``O(n^2)``; the match must still
-    begin and end on whole source words. Returns the end offset, or ``-1``.
+    begin and end on whole source words. With ``unit_starts`` or ``unit_ends``
+    the match must also begin or end a unit. Returns the end offset, or ``-1``.
     """
     stream = "".join(source)
     target = "".join(quote)
@@ -121,8 +253,11 @@ def _find_words(source: Sequence[str], quote: Sequence[str], start: int = 0) -> 
         ends.add(offset)
     index = stream.find(target, start)
     while index != -1:
-        if index in starts and index + len(target) in ends:
-            return index + len(target)
+        end = index + len(target)
+        if (index in starts and end in ends
+                and (unit_starts is None or index in unit_starts)
+                and (unit_ends is None or end in unit_ends)):
+            return end
         index = stream.find(target, index + 1)
     return -1
 
@@ -133,56 +268,136 @@ def _evidence_is_cited_quote(evidence: str, cited_ids: set[str], context: Lectur
     Words are compared in order, independent of case, accents, punctuation,
     line wrapping and PDF hyphenation, and citation tags such as ``[p1-c1]``
     are ignored. An elided quote (``A ... B``) is accepted only when every
-    part has at least two words and the parts occur in order in one passage.
+    part has at least two words, the parts occur in order in the cited
+    passages, and each join falls between whole units: a part followed by
+    another must end a sentence, clause, cell or item, and a part after an
+    omission must begin one. Otherwise "A healthy link is ... idle" could
+    splice two sentences into the opposite of what the lecture says.
     """
     parts = [_words(part) for part in _ELLIPSIS.split(_strip_citation_tags(evidence, context))]
     parts = [part for part in parts if part]
     if not parts or any(len(part) < _MIN_QUOTE_WORDS for part in parts):
         return False
+    passages = _source_passages(_cited_sources(cited_ids, context), context)
+    if len(parts) == 1:
+        return any(_find_words(passage.words, parts[0]) != -1 for passage in passages)
 
-    def contains_parts(source: list[str]) -> bool:
-        position = 0
-        for part in parts:
-            position = _find_words(source, part, position)
-            if position == -1:
-                return False
-        return True
+    def find_from(part_index: int, passage_index: int, offset: int) -> bool:
+        if part_index == len(parts):
+            return True
+        last = part_index == len(parts) - 1
+        for index in range(passage_index, len(passages)):
+            passage = passages[index]
+            position = offset if index == passage_index else 0
+            while True:
+                end = _find_words(
+                    passage.words, parts[part_index], position,
+                    unit_starts=passage.unit_starts if part_index else None,
+                    unit_ends=None if last else passage.unit_ends,
+                )
+                if end == -1:
+                    break
+                if find_from(part_index + 1, index, end):
+                    return True
+                position = end
+        return False
 
-    sources = _cited_sources(cited_ids, context)
-    return any(contains_parts(passage) for passage in _source_passages(sources, context))
+    return find_from(0, 0, 0)
 
 
-def _answer_has_evidence(answer: str, evidence: str, minimum: float = 1.0) -> bool:
+def _answer_has_evidence(
+    answer: str, evidence: str, minimum: float = 1.0, given: frozenset[str] = frozenset(),
+) -> bool:
     """Require every meaningful answer term to occur in or be equivalent to the evidence.
 
-    Word order is not compared: an answer may list facts in a different order
-    than the lecture (for example the cells of a table row).
+    Terms are compared by stem, so a change of tense or word form
+    (``including``/``includes``) is not an unsupported claim, while any new
+    content word is. Word order is not compared: an answer may list facts in a
+    different order than the lecture (for example the cells of a table row).
+    ``given`` holds stems the grounded question already established (see
+    ``_question_terms``); repeating them in the answer adds no claim, but at
+    least one answer term that the question does not already name must come
+    from the evidence, or an answer that only picks one of the question's
+    terms ("Rigour" vs "Accuracy") would pass unchecked.
     """
-    evidence_words = _words(evidence)
+    raw_evidence_words = _words(evidence)
+    evidence_words = _collapse_acronyms(raw_evidence_words)
     evidence_terms = _meaningful_tokens(evidence)
-    if "lifo" in evidence_terms:
-        evidence_terms.update({"last", "first", "out", "order"})
-    if "fifo" in evidence_terms:
-        evidence_terms.update({"first", "out", "order"})
-    answer_words = [token for token in _words(answer) if token not in _STOPWORDS]
+    evidence_stems = {_stem(term) for term in evidence_terms | set(evidence_words)}
+    # Surface words are used only to tell an echo from new wording; support is
+    # always judged on the collapsed forms, so "first in first out" != LIFO.
+    surface_stems = evidence_stems | {_stem(word) for word in raw_evidence_words}
+    # "IT" is a field, not the pronoun "it": all-caps acronyms are content words.
+    acronyms = {word.casefold() for word in re.findall(r"\b[A-Z]{2,}\b", answer)}
+    all_answer_words = _collapse_acronyms(_words(answer))
+    answer_words = [token for token in all_answer_words if token not in _STOPWORDS or token in acronyms]
     if not answer_words:
+        return False
+    # PDF text sometimes drops a space ("threedomains"); consecutive answer words
+    # that exactly spell one evidence word are matched by it.
+    fused: set[str] = set()
+    for size in (2, 3):
+        for start in range(len(all_answer_words) - size + 1):
+            run = all_answer_words[start:start + size]
+            if "".join(run) in evidence_words:
+                fused.update(run)
+
+    def in_evidence(token: str) -> bool:
+        if token in _NEGATIONS:
+            return token in evidence_words
+        return (
+            token in fused
+            or _stem(token) in evidence_stems
+            or any(_stem(alias) in evidence_stems for alias in _TERM_ALIASES.get(token, ()))
+        )
+
+    # An answer made only of words the question already names ("Rigour" or
+    # "Accuracy"?) just picks one of them; term overlap cannot show which is right.
+    # Surface words count here, so expanding the question's "LIFO" into
+    # "last in, first out" is new wording rather than an echo.
+    surface_words = [
+        token for token in _words(answer) if token not in _STOPWORDS or token in acronyms
+    ]
+    adds_wording = any(_stem(token) not in given and in_evidence(token) for token in answer_words) or any(
+        _stem(token) not in given and _stem(token) in surface_stems for token in surface_words
+    )
+    if not adds_wording:
         return False
     matched = sum(
         1 for token in answer_words
-        if token in evidence_terms or any(alias in evidence_terms for alias in _TERM_ALIASES.get(token, ()))
-        or (token == "lifo" and ("last in first out" in " ".join(evidence_words)))
-        or (token == "fifo" and ("first in first out" in " ".join(evidence_words)))
+        if in_evidence(token) or (token not in _NEGATIONS and _stem(token) in given)
     )
     return matched / len(answer_words) >= minimum
 
 
-def _sentence_supports_answer(answer: str, sentence: str) -> bool:
+def _question_terms(question: str, cited: set[str], context: LectureContext) -> frozenset[str]:
+    """Stems of question words that also occur in the cited lecture text.
+
+    An answer that repeats the question's wording ("the focus of rigour is ...")
+    makes no new claim with those words. Only words grounded in the cited
+    chunks count, so a question cannot introduce a term to excuse its answer.
+    Table row and column labels are the usual case: they sit outside the cells
+    that a model quotes as evidence.
+    """
+    source_stems = {
+        _stem(word)
+        for source in _cited_sources(cited, context)
+        for word in _words(source.text)
+    }
+    question_words = _words(re.sub(r"\[[^\]]+\]", " ", question))
+    return frozenset(
+        _stem(word) for word in question_words
+        if word not in _STOPWORDS and word not in _NEGATIONS and _stem(word) in source_stems
+    )
+
+
+def _sentence_supports_answer(answer: str, sentence: str, given: frozenset[str] = frozenset()) -> bool:
     """Strict support test for choosing evidence on the model's behalf.
 
     Recovery requires every meaningful answer term, with only explicit aliases
     and acronym expansions counted as equivalent.
     """
-    return _answer_has_evidence(answer, sentence, 1.0)
+    return _answer_has_evidence(answer, sentence, 1.0, given)
 
 
 def _sentences(text: str) -> list[str]:
@@ -203,30 +418,47 @@ def _closest(candidates: Sequence[str], attempt: str, target: set[str]) -> str |
     )
 
 
-def _elided_support(answer: str, by_source: Sequence[Sequence[str]]) -> list[str]:
-    """Two or three verbatim sentences of one chunk, in source order, that support the answer.
+def _split_spliced_quote(evidence: str, cited: set[str], context: LectureContext) -> str | None:
+    """Mark the omissions in a quote the model spliced from separate cells.
 
-    Tables and side-by-side columns put one answer's parts in separate cells.
-    The parts are joined with ellipses so the excerpt shows the omissions, and
-    must meet the same strict support test as a single sentence.
+    Tables and side-by-side columns put the parts of one answer in separate
+    cells, and models often join those parts without marking the gap. When
+    the model's own excerpt splits into two or three sentences that each occur
+    verbatim, in order, in one cited passage, they are joined with ellipses.
+    Only the model's chosen text is used: recovery never selects cells itself,
+    because flattened table text no longer shows which column a cell is in.
     """
-    recovered: list[str] = []
-    for group in by_source:
-        candidates = [sentence for sentence in group if len(_words(sentence)) >= _MIN_QUOTE_WORDS]
-        # PDF text extraction often puts a table heading or row label on a
-        # separate one-word line. Keep that label attached to its preceding
-        # source text so it can be cited as part of a meaningful excerpt.
-        candidates.extend(
-            f"{sentence} {following}"
-            for sentence, following in zip(group, group[1:])
-            if len(_words(following)) == 1
-            and len(_words(sentence)) >= _MIN_QUOTE_WORDS
-        )
-        for size in (2, 3):
-            for parts in combinations(candidates, size):
-                if _sentence_supports_answer(answer, " ".join(parts)):
-                    recovered.append(" ... ".join(parts))
-    return recovered
+    parts = _sentences(_strip_citation_tags(evidence, context))
+    if not 2 <= len(parts) <= 3:
+        return None
+    elided = " ... ".join(parts)
+    return elided if _evidence_is_cited_quote(elided, cited, context) else None
+
+
+def align_mcq_answers(quiz: Any) -> None:
+    """Use the exact option text when a correct answer differs only in form.
+
+    Models sometimes add a full stop, quotation marks or change case ("Using the
+    right process." for the option "Using the right process"). When exactly one
+    option matches after ignoring case, spacing, quotation marks and trailing
+    punctuation, the answer
+    becomes that option, so validation can stay exact and grading compares
+    identical text. Any other mismatch is left for ``validate_quiz`` to reject.
+    """
+    def form(text: str) -> str:
+        unquoted = re.sub(r"[\"'\u201c\u201d\u2018\u2019\u00ab\u00bb]", "", str(text))
+        return " ".join(unquoted.split()).rstrip(".!?;:").strip().casefold()
+
+    for question in getattr(quiz, "questions", ()):
+        if getattr(question, "question_type", None) != "mcq":
+            continue
+        answer = str(getattr(question, "correct_answer", ""))
+        options = [str(option) for option in getattr(question, "options", ())]
+        if answer in options:
+            continue
+        matches = [option for option in options if form(option) == form(answer)]
+        if len(matches) == 1:
+            setattr(question, "correct_answer", matches[0])
 
 
 def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
@@ -237,9 +469,9 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
     little of a sentence to show the answer. When an excerpt is missing, is not a
     quote of the cited chunks, or (for answers) does not support the answer, it
     is replaced by the cited sentence nearest the model's attempt, but only if
-    that sentence supports the question or the expected answer; for answers
-    spread over two cells, two verbatim sentences of one cited chunk may be
-    joined with an ellipsis (see ``_elided_support``). Otherwise the
+    that sentence supports the question or the expected answer. A quote the
+    model spliced from separate table cells keeps its own parts, marked with
+    ellipses (see ``_split_spliced_quote``). Otherwise the
     excerpt is left as is, so ``validate_quiz`` still rejects the question.
     """
     repaired: list[str] = []
@@ -251,13 +483,38 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
             continue
         answer = _strip_citation_tags(str(getattr(question, "correct_answer", "")), context)
         answer_tokens = _meaningful_tokens(answer)
+        given = _question_terms(str(getattr(question, "question", "")), cited, context)
 
         answer_evidence = str(getattr(question, "answer_evidence", "") or "")
+        if not _evidence_is_cited_quote(answer_evidence, cited, context):
+            spliced = _split_spliced_quote(answer_evidence, cited, context)
+            if spliced is not None:
+                answer_evidence = spliced
+                setattr(question, "answer_evidence", spliced)
+                repaired.append(f"{getattr(question, 'question_id', '?')}:answer-ellipsis")
         if not (_evidence_is_cited_quote(answer_evidence, cited, context)
-                and _answer_has_evidence(answer, answer_evidence)):
-            supported = [s for s in sentences if _sentence_supports_answer(answer, s)]
+                and _answer_has_evidence(answer, answer_evidence, given=given)):
+            # Chosen evidence must also be about the question, not merely contain
+            # the answer word (a slide title "Accuracy vs." for the answer "Accuracy").
+            topic = _meaningful_tokens(re.sub(r"\[[^\]]+\]", " ", str(getattr(question, "question", "")))) - answer_tokens
+
+            def relevant(text: str) -> bool:
+                return not topic or bool(topic & _meaningful_tokens(text))
+
+            supported = [
+                s for s in sentences if relevant(s) and _sentence_supports_answer(answer, s, given)
+            ]
             if not supported:
-                supported = _elided_support(answer, by_source)
+                # Consecutive sentences are still one verbatim quote; cells are
+                # never assembled from separate places.
+                supported = [
+                    span
+                    for group in by_source
+                    for size in (2, 3)
+                    for start in range(len(group) - size + 1)
+                    for span in (" ".join(group[start:start + size]),)
+                    if relevant(span) and _sentence_supports_answer(answer, span, given)
+                ]
             best = _closest(supported, answer_evidence, answer_tokens)
             if best is not None:
                 setattr(question, "answer_evidence", best)
@@ -269,7 +526,10 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
         ))
         if (not _evidence_is_cited_quote(question_evidence, cited, context)
                 or not (prompt_tokens & _meaningful_tokens(question_evidence))):
-            related = [s for s in sentences if prompt_tokens & _meaningful_tokens(s)]
+            related = [
+                s for s in sentences
+                if len(_words(s)) >= _MIN_QUOTE_WORDS and prompt_tokens & _meaningful_tokens(s)
+            ]
             best = _closest(related, question_evidence, prompt_tokens)
             if best is not None:
                 setattr(question, "question_evidence", best)
@@ -440,7 +700,10 @@ def validate_quiz(
                 "answer_evidence_not_cited",
                 "Answer evidence must quote one of the cited lecture chunks.", question_id,
             ))
-        elif not _answer_has_evidence(correct_answer, answer_evidence):
+        elif not _answer_has_evidence(
+            correct_answer, answer_evidence,
+            given=_question_terms(str(q.question), set(cited_chunks), context),
+        ):
             issues.append(QuizValidationIssue(
                 "answer_unsupported",
                 "Correct answer has too little meaningful overlap with its cited evidence.", question_id,

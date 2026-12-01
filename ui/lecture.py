@@ -21,6 +21,8 @@ _pdf_access = Lock()
 _page_number = re.compile(r"(?:page\s+)?\d+(?:\s*/\s*\d+)?", re.I)
 _sentence_end = re.compile(r"(?<=[.!?])\s+")
 _list_marker = re.compile(r"\(?(?:\d{1,3}|[A-Za-z])[.)]")
+_trailing_marker = re.compile(r"\s(\(?\d{1,3}[.)])$")
+_TEXT_FLAGS = pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE
 _PASSAGE_CHARS = 1100
 
 
@@ -66,6 +68,63 @@ def _page_sections(
     return parts, section
 
 
+def _same_row(a: pymupdf.Rect, b: pymupdf.Rect) -> bool:
+    return a.y0 < b.y1 and b.y0 < a.y1
+
+
+def _same_column(a: pymupdf.Rect, b: pymupdf.Rect) -> bool:
+    return a.x0 < b.x1 and b.x0 < a.x1
+
+
+def _page_lines(page: pymupdf.Page, bookmarks: list[str]) -> list[str]:
+    """Clean text lines of a page in reading order.
+
+    Lines follow the PDF's content order, which keeps table cells and text
+    columns intact (sorting by position interleaves side-by-side columns).
+    A page-number-like line is dropped only when nothing but bare numbers
+    shares its row (page footers, slide numbers, rows of step badges), so
+    numeric table cells beside a label stay. When bookmarked
+    headings appear on the page, each line is grouped under the nearest
+    heading above it in its column, since some PDFs draw headings after the
+    text they introduce.
+    """
+    rows: list[tuple[str, pymupdf.Rect]] = []
+    for block in page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]:
+        for line in block.get("lines", ()):
+            text = _clean_line("".join(span["text"] for span in line["spans"]))
+            if text:
+                rows.append((text, pymupdf.Rect(line["bbox"])))
+    rows = [
+        (text, box) for text, box in rows
+        if not (_page_number.fullmatch(text) and all(
+            _page_number.fullmatch(other_text)
+            for other_text, other in rows if other is not box and _same_row(box, other)
+        ))
+    ]
+    labels = {label.casefold() for label in bookmarks}
+    headings = [(text, box) for text, box in rows if text.casefold() in labels]
+    if not headings:
+        return [text for text, _ in rows]
+
+    def owner(box: pymupdf.Rect) -> int | None:
+        above = [i for i, (_, h) in enumerate(headings) if h.y0 <= box.y0 + 1]
+        in_column = [i for i in above if _same_column(headings[i][1], box)]
+        candidates = in_column or above
+        return max(candidates, key=lambda i: headings[i][1].y0, default=None)
+
+    preamble = [text for text, box in rows if owner(box) is None]
+    sections = sorted(range(len(headings)), key=lambda i: (headings[i][1].y0, headings[i][1].x0))
+    ordered = list(preamble)
+    for index in sections:
+        ordered.append(headings[index][0])
+        ordered.extend(
+            text for text, box in rows
+            if (text, box) != headings[index] and owner(box) == index
+            and not any((text, box) == heading for heading in headings)
+        )
+    return ordered
+
+
 def _passages(body: str, width: int = _PASSAGE_CHARS) -> list[str]:
     """Split a section into passages of at most ``width`` characters at sentence ends.
 
@@ -78,6 +137,13 @@ def _passages(body: str, width: int = _PASSAGE_CHARS) -> list[str]:
             sentences[-1] = f"{sentences[-1]} {sentence}"  # keep "7." with its item
         else:
             sentences.append(sentence)
+    # An item without end punctuation leaves the next marker on its sentence
+    # ("... logbook 15."); move the marker to the item it numbers.
+    for index in range(len(sentences) - 1):
+        marker = _trailing_marker.search(sentences[index])
+        if marker:
+            sentences[index] = sentences[index][:marker.start()]
+            sentences[index + 1] = f"{marker.group(1)} {sentences[index + 1]}"
     passages: list[str] = []
     current = ""
     for sentence in sentences:
@@ -117,11 +183,7 @@ def read_lecture(
                     bookmarks[page_number].append(_clean_line(label))
             section = ""
             for number, page in enumerate(document, start=1):
-                # Content order keeps table cells and text columns intact; sorting
-                # by position interleaves side-by-side columns line by line.
-                raw = page.get_text("text", flags=pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE)
-                lines = [_clean_line(line) for line in raw.splitlines()]
-                lines = [line for line in lines if line and not _page_number.fullmatch(line)]
+                lines = _page_lines(page, bookmarks[number])
                 parts, section = _page_sections(lines, bookmarks[number], section, title or f"Page {number}")
                 index = 0
                 for topic, body in parts:
