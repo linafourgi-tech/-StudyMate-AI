@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .grounding import validate_citations
+from .grounding import GroundedOutputError, validate_citations
 from .schemas import LectureChunk, LectureContext
 
 
@@ -730,11 +730,17 @@ class QuizValidationIssue:
     question_id: str | None = None
 
 
-class QuizValidationError(ValueError):
+class QuizValidationError(GroundedOutputError):
     """Raised when a generated quiz fails deterministic quality checks."""
 
     def __init__(self, issues: Sequence[QuizValidationIssue]) -> None:
         self.issues = tuple(issues)
+        codes = ", ".join(dict.fromkeys(issue.code for issue in self.issues))
+        self.retry_hint = (
+            f"Failed checks: {codes}. Generate a complete quiz following the same plan. "
+            "Choose verbatim quotes from the cited passages first, then write questions and answers "
+            "supported by those quotes. Replace a question if its answer cannot be supported."
+        )
         details = "; ".join(issue.message for issue in self.issues)
         super().__init__(f"Generated quiz failed validation: {details}")
 

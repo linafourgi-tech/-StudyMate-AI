@@ -37,7 +37,7 @@ import openai
 from pydantic import BaseModel, ValidationError
 
 from .config import ConfigurationError, Settings, load_settings
-from .grounding import is_not_in_material
+from .grounding import GroundedOutputError, is_not_in_material
 from .prompts import NOT_IN_MATERIAL, NOT_IN_MATERIAL_JSON, NOT_IN_MATERIAL_KEY
 from .schemas import LLMRequest, LLMResponse, TokenUsage
 
@@ -353,12 +353,16 @@ class LLMService:
         request = LLMRequest(system_prompt=system_prompt, user_prompt=user_prompt, **options)
         return self.generate(request).content
 
-    def generate_structured(self, request: LLMRequest, output_model: type[T]) -> T:
+    def generate_structured(
+        self, request: LLMRequest, output_model: type[T], *, validate_output: Callable[[T], None] | None = None,
+    ) -> T:
         """Request JSON output and validate it against a Pydantic model.
 
         The JSON Schema of ``output_model`` is appended to the system prompt.
         If the model returns invalid JSON or JSON that fails validation, the
         request is repeated up to ``settings.validation_retries`` extra times.
+        An optional output check can raise GroundedOutputError and request a
+        correction within that same retry and time budget.
         All attempts share one ``total_timeout_seconds`` budget.
 
         Not-covered fallback (grounded requests): if the model answers with the
@@ -373,7 +377,7 @@ class LLMService:
             LLMResponseError: if no valid output is produced.
             (plus every error that ``generate`` can raise)
         """
-        return self._generate_structured(request, output_model)[0]
+        return self._generate_structured(request, output_model, validate_output)[0]
 
     def generate_structured_with_response(
         self, request: LLMRequest, model_class: type[T]
@@ -395,7 +399,7 @@ class LLMService:
         return self._generate_structured(request, model_class)
 
     def _generate_structured(
-        self, request: LLMRequest, output_model: type[T]
+        self, request: LLMRequest, output_model: type[T], validate_output: Callable[[T], None] | None = None,
     ) -> tuple[T, LLMResponse]:
         schema = json.dumps(output_model.model_json_schema(), ensure_ascii=False)
         system_prompt = (
@@ -419,13 +423,24 @@ class LLMService:
             if is_not_in_material(content):
                 return self._not_in_material_result(content, output_model), response
             try:
-                return output_model.model_validate_json(content), response
+                result = output_model.model_validate_json(content)
+                if validate_output is not None:
+                    validate_output(result)
+                return result, response
             except ValidationError as exc:
                 last_error = exc
                 logger.warning(
                     "Structured output failed validation for %s (attempt %d): %d error(s)",
                     output_model.__name__, attempt, exc.error_count(),
                 )
+            except GroundedOutputError as exc:
+                if attempt > self.settings.validation_retries:
+                    raise
+                # Schema and evidence checks share the retry budget and deadline.
+                # Only application-owned guidance is added to the system prompt.
+                structured_request = structured_request.model_copy(update={
+                    "system_prompt": f"{system_prompt}\n\nThe previous response failed verification. {exc.retry_hint}",
+                })
 
         error_count = last_error.error_count() if last_error else 0
         raise LLMResponseError(

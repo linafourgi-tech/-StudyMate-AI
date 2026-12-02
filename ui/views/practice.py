@@ -5,6 +5,7 @@ import re
 
 import streamlit as st
 
+from src.grounding import display_citations
 from src.personalization import PersonalizationEngine, ProfileStore, StudentProfile
 from src.prompts import lecture_topics
 from src.quiz_generator import question_sources
@@ -44,7 +45,8 @@ def _take_quiz(practice: Practice, lecture: Lecture, profile: StudentProfile, st
         kind = "Multiple choice" if question.question_type == "mcq" else "Short answer"
         st.html(f'{badge(question.difficulty.title(), question.difficulty)} '
                 f'<span class="sm-small">{kind} · {escape(question.topic)}</span>')
-        st.html(f'<h2 class="sm-question">{escape(question.question)}</h2>')
+        context = practice.generated.context
+        st.html(f'<h2 class="sm-question">{escape(display_citations(question.question, context))}</h2>')
         widget = f"answer_{practice.quiz_id}_{index}"
         if widget not in st.session_state:
             empty = None if question.question_type == "mcq" else ""
@@ -52,7 +54,8 @@ def _take_quiz(practice: Practice, lecture: Lecture, profile: StudentProfile, st
         args = (practice, qid, widget)
         if question.question_type == "mcq":
             st.radio("Choose one answer", question.options, key=widget, index=None,
-                     format_func=_option_label, on_change=_save_answer, args=args)
+                     format_func=lambda option: _option_label(display_citations(option, context)),
+                     on_change=_save_answer, args=args)
         else:
             st.text_area("Your answer", key=widget, placeholder="Explain in your own words…",
                          on_change=_save_answer, args=args)
@@ -117,12 +120,14 @@ def _review(practice: Practice, lecture: Lecture, profile: StudentProfile, store
             label, tone = f"Partial credit · {value:.0%}", "partial"
         with st.container(border=True):
             st.html(f'{badge(label, tone)} <span class="sm-small">Question {index} · {escape(question.topic)}</span>')
-            st.html(f'<h3 class="sm-question">{escape(question.question)}</h3>')
-            copy(f"Your answer · {practice.answers.get(question.question_id) or 'Unanswered'}")
+            context = practice.generated.context
+            st.html(f'<h3 class="sm-question">{escape(display_citations(question.question, context))}</h3>')
+            answer = practice.answers.get(question.question_id) or "Unanswered"
+            copy("Your answer · " + (display_citations(answer, context) if question.question_type == "mcq" else answer))
             if value is not None and value < 1:
-                copy(f"Expected answer · {question.correct_answer}")
+                copy("Expected answer · " + display_citations(question.correct_answer, context))
             if row.get("feedback"):
-                copy(row["feedback"])
+                copy(display_citations(row["feedback"], context))
             sources = [by_id[cid] for cid in row.get("cited_chunks", []) if cid in by_id]
             if not sources:
                 sources = question_sources(question, lecture.chunks, practice.generated.context)

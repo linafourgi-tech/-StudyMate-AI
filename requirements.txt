@@ -14,3 +14,7 @@ pytest>=9.2
 # Streamlit workspace and PDF ingestion adapter (Role 6)
 streamlit>=1.67,<2
 PyMuPDF>=1.25,<2
+# The Windows PyArrow wheel used by the Progress chart imports the NumPy 2 ABI.
+numpy>=2,<3; sys_platform == "win32"
+# Windows Application Control blocked the pandas 3.1.2 CPython 3.12 x64 wheel in testing.
+pandas!=3.1.2; sys_platform == "win32" and python_version == "3.12" and platform_machine == "AMD64"

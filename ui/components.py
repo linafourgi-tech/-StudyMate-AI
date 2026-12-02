@@ -45,8 +45,8 @@ def evidence(chunks: Sequence[LectureChunk], label: str = "Source passage") -> N
     with st.expander(f"{label} · p. {pages}", icon=":material/menu_book:"):
         for chunk in chunks:
             st.html(
-                f'<p class="sm-small">{escape(chunk.source or "Lecture")} · Page {chunk.page} '
-                f'· {escape(chunk.chunk_id)}</p><p class="sm-passage">{escape(chunk.text)}</p>'
+                f'<p class="sm-small">{escape(chunk.source or "Lecture")} · Page {chunk.page}</p>'
+                f'<p class="sm-passage">{escape(chunk.text)}</p>'
             )
 
 

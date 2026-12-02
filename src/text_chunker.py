@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import re
 import textwrap
+from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +51,7 @@ __all__ = ["chunk_lecture", "chunk_pdf", "split_passages"]
 MAX_TOPIC_CHARS = 90
 DEFAULT_MAX_CHARS = 1100  # the passage size the app was already built around
 _CONTINUED = re.compile(r"\s*[\(\[]?\s*(?:cont(?:inued|'d|\.)?)\s*[\)\]]?\s*$", re.IGNORECASE)
+_PART_TITLE = re.compile(r"(.+?)\s+\((\d+)\s*(?:/|of)\s*(\d+)\)$", re.I)
 _LEADING_GLYPH = re.compile(r"^[+\u2022\u25cf\u25aa\u25a0*\u00b7\u2013\u2014-]+\s*")  # "+ Chapter 10", "* Heading"
 _LABEL_NUMBER = re.compile(r"\d+(?:[.\-]\d+)*[a-z]?")
 _LABEL_START = re.compile(r"(?:table|figure|fig\.|tablo|şekil)\s+\d", re.I)
@@ -246,12 +248,9 @@ def _title_first(blocks: tuple[Block, ...], body_size: float) -> tuple[Block, ..
 
 
 def _page_title_mode(pdf: ProcessedPDF) -> bool:
-    """True when no heading is styled but most pages start with a title line."""
-    if pdf.bookmarks or any(
-        is_heading(block, pdf.body_size) for page in pdf.pages for block in page.blocks
-    ):
-        return False
-    pages = [page for page in pdf.pages if page.blocks]
+    """Detect plain-text slide titles even when the cover has a styled heading."""
+    pages = [page for page in pdf.pages if page.blocks and page.number not in pdf.bookmarks
+             and not any(is_heading(block, pdf.body_size) for block in page.blocks)]
     titled = sum(1 for page in pages if _title_line(_title_first(page.blocks, pdf.body_size)[0]))
     return len(pages) >= 2 and titled >= _TITLE_MIN_SHARE * len(pages)
 
@@ -356,7 +355,7 @@ def _page_items(pdf: ProcessedPDF, page: Page, title_mode: bool) -> list[tuple[b
                 previous.block = block
                 continue
             items.append(_Item(block.text, block, heading=True, bookmark=marked[index]))
-        elif title_mode and index == 0 and (split := _title_line(block)):
+        elif title_mode and not labels and not top and index == 0 and (split := _title_line(block)):
             items.append(_Item(split[0], block, heading=True))
             if split[1]:
                 items.append(_Item(split[1], block))
@@ -496,7 +495,20 @@ def chunk_pdf(
                     lecture_id=lecture_id,
                 )
             )
-    return chunks
+    # A counter is a continuation only if another part of the same series exists.
+    # A stand-alone title such as "Probability (1/2)" keeps its fraction.
+    numbered = {}
+    parts = defaultdict(set)
+    for label in dict.fromkeys(chunk.topic for chunk in chunks):
+        match = _PART_TITLE.fullmatch(label)
+        if match:
+            subject, part, total = match.groups()
+            if 1 <= int(part) <= int(total):
+                numbered[label] = (subject, total)
+                parts[subject, total].add(int(part))
+    shared = {label: key[0] for label, key in numbered.items() if len(parts[key]) > 1}
+    return [chunk.model_copy(update={"topic": shared[chunk.topic]}) if chunk.topic in shared else chunk
+            for chunk in chunks]
 
 
 def chunk_lecture(

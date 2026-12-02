@@ -97,7 +97,7 @@ class Page:
 @dataclass(frozen=True)
 class ProcessedPDF:
     filename: str
-    title: str  # PDF metadata title, else the file name without extension
+    title: str  # Display title from meaningful metadata, the cover or the file name.
     page_count: int
     pages: tuple[Page, ...]  # every page, including ones without text
     bookmarks: dict[int, tuple[str, ...]]  # page number -> outline labels
@@ -189,7 +189,15 @@ def _read_lines(page: pymupdf.Page, sort: bool) -> list[_Line]:
 
 
 # Names that PowerPoint / LibreOffice give to slides that have no title: not real topics.
-_PLACEHOLDER_LABEL = re.compile(r"^\s*(?:slide|page|folie|diapositiva|slayt|sayfa)\s*\d*\s*$|^\s*untitled\b.*$", re.I)
+_PAGE_WORD = r"(?:slide|page|folie|diapositiva|slayt|sayfa)"
+_SLIDE_NUMBER = re.compile(_PAGE_WORD + r"\s*\d+(?:\s*(?:/|of)\s*\d+)?\s*[:.\-]?", re.I)
+_PLACEHOLDER_LABEL = re.compile(
+    _SLIDE_NUMBER.pattern + "|" + _PAGE_WORD + r"|untitled\b.*|(?:microsoft\s+)?powerpoint presentation", re.I,
+)
+_COVER_LABEL = re.compile(r"covers?|cover slide|title slide", re.I)
+_SLIDE_PREFIX = re.compile(r"^slide\s+\d+\s*[:\u2013\u2014-]\s*", re.I)
+_EXPORT_PREFIX = re.compile(r"^(?:microsoft\s+)?powerpoint\s*[-\u2013\u2014:]\s*", re.I)
+_GENERIC_EXPORT_NAME = re.compile(r"(?:presentation|lec(?:ture)?|slides?)\s*\d*", re.I)
 _BARE_NUMBER = re.compile(r"(?:page\s+)?\d{1,4}(?:\s*/\s*\d{1,4})?", re.IGNORECASE)
 
 
@@ -426,6 +434,24 @@ def is_heading(block: Block, body_size: float) -> bool:
     return block.bold and block.lines == 1 and len(text) <= 70 and block.size >= body_size * 0.98
 
 
+def _document_title(metadata: str, filename: str, cover: Page, body_size: float, cover_labels: list[str]) -> str:
+    fallback = _clean_text(Path(filename).stem.replace("_", " "))
+    if not metadata and not _PLACEHOLDER_LABEL.fullmatch(fallback):
+        return fallback or "Lecture"
+    title = _EXPORT_PREFIX.sub("", metadata)
+    exported = title != metadata
+    if exported:
+        title = re.sub(r"\.pptx?$", "", Path(title.replace("\\", "/")).name, flags=re.I).replace("_", " ")
+    if title and not is_topic_metadata(title) and not (exported and _GENERIC_EXPORT_NAME.fullmatch(title)):
+        return title
+    headings = [b for b in cover.blocks if is_heading(b, body_size)]
+    if headings:
+        return strip_dates(max(headings, key=lambda b: (b.size, -b.y0)).text)
+    if cover_labels:
+        return strip_dates(cover_labels[0])
+    return fallback if fallback and not is_topic_metadata(fallback) else "Lecture"
+
+
 # --------------------------------------------------------------------------- #
 # Public entry point
 # --------------------------------------------------------------------------- #
@@ -470,15 +496,18 @@ def extract_pdf(
             page_count = len(document)
             metadata_title = _clean_text((document.metadata or {}).get("title") or "")
             for _level, label, page_number in document.get_toc():
-                label = _clean_text(label)
-                prefix, separator, title = label.partition(":")
-                if separator and prefix.casefold() == f"slide {page_number}":
-                    label = title.strip()
+                label = _SLIDE_PREFIX.sub("", _clean_text(label))
+                if page_number == 1 and _COVER_LABEL.fullmatch(label):
+                    continue
                 if page_number > 0 and label and not is_topic_metadata(label):
                     bookmarks.setdefault(page_number, []).append(label)
             for number, page in enumerate(document, start=1):
                 standalone = frozenset(_label_key(label) for label in bookmarks.get(number, ()))
                 lines = _drop_number_rows(_read_lines(page, sort_blocks), page.rect.height)
+                # An image-only slide can still contain an automatic label. It
+                # cannot supply quiz evidence. A later heading "Covers" can.
+                lines = [line for line in lines if not _SLIDE_NUMBER.fullmatch(line.text)
+                         and not (number == 1 and _COVER_LABEL.fullmatch(line.text))]
                 blocks = _group_lines(lines, standalone)
                 raw_pages.append((number, page.rect.height, blocks))
                 if on_page is not None:
@@ -501,14 +530,15 @@ def extract_pdf(
             "No selectable lecture text was found. For scanned slides, run text recognition "
             "(OCR) and upload the searchable PDF.",
         )
-    title = metadata_title or _clean_text(Path(filename).stem.replace("_", " ")) or "Lecture"
+    body_size = _body_size([(p.height, list(p.blocks)) for p in pages])
+    title = _document_title(metadata_title, filename, pages[0], body_size, bookmarks.get(1, []))
     return ProcessedPDF(
         filename=filename,
         title=title,
         page_count=page_count,
         pages=pages,
         bookmarks={n: tuple(labels) for n, labels in bookmarks.items()},
-        body_size=_body_size([(p.height, list(p.blocks)) for p in pages]),
+        body_size=body_size,
         removed_boilerplate=removed,
         sha256=hashlib.sha256(data).hexdigest(),
     )

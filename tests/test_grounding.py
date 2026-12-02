@@ -16,7 +16,7 @@ import logging
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from src.grounding import extract_citations, is_not_in_material, validate_citations
+from src.grounding import display_citations, extract_citations, is_not_in_material, validate_citations
 from src.llm_service import LLMNotInMaterialError, LLMResponseError
 from src.prompts import (
     GROUNDING_RULES,
@@ -53,6 +53,17 @@ class OptInQuiz(BaseModel):
 class OptInButRequired(BaseModel):
     not_in_material: bool = False
     questions: list[str]  # required: the fallback cannot fill it
+
+
+def test_displayed_citations_preserve_technical_notation_and_resolve_only_known_pages():
+    context = build_lecture_context([
+        LectureChunk(chunk_id="a 1", text="A", page=2),
+        LectureChunk(chunk_id="b", text="B", page=2),
+        LectureChunk(chunk_id="c", text="C", page=3),
+        LectureChunk(chunk_id="d", text="D"),
+    ])
+    assert display_citations("Use x[i] [a_1, b] or y[0] [c; a_1].", context) == "Use x[i] (p. 2) or y[0] (pp. 3, 2)."
+    assert display_citations("[b](url) [unseen] [d]", context) == "[b](url) [unseen] (source passage)"
 
 
 def grounded_json(topic="stacks"):

@@ -24,6 +24,12 @@ _WRAPPERS = "\"'`*_ \t\r\n“”‘’«»"
 _QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
 
 
+class GroundedOutputError(ValueError):
+    """A response passed its schema but failed verification against its request."""
+
+    retry_hint = "Use only the supplied lecture evidence and its exact passage IDs."
+
+
 def _normalise(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).translate(_QUOTES)
     return " ".join(text.split()).casefold()
@@ -82,3 +88,29 @@ def validate_citations(text: str | None, context: LectureContext) -> CitationRep
     valid = tuple(context.prompt_ids[c] for c in cited if c in context.prompt_ids)
     unknown = tuple(c for c in cited if c not in context.prompt_ids)
     return CitationReport(cited=tuple(cited), valid=valid, unknown=unknown)
+
+
+def prompt_citation_id(value: str, context: LectureContext) -> str:
+    """Unwrap a single bracketed ID only when that ID was sent to the model."""
+    value = value.strip()
+    match = _CITATION.fullmatch(value)
+    if match and match.group(1) in context.prompt_ids:
+        return match.group(1)
+    return value
+
+
+def display_citations(text: str, context: LectureContext) -> str:
+    """Show pages for known prompt citations while leaving other bracketed text intact."""
+    pages = {chunk.chunk_id: chunk.page for chunk in context.included}
+
+    def page_label(match: re.Match[str]) -> str:
+        ids = re.split(r"\s*[,;]\s*", match.group(1))
+        if any(cid not in context.prompt_ids for cid in ids):
+            return match.group()
+        cited_pages = dict.fromkeys(pages[context.prompt_ids[cid]] for cid in ids)
+        if None in cited_pages:
+            return "(source passage)"
+        prefix = "p." if len(cited_pages) == 1 else "pp."
+        return f"({prefix} {', '.join(map(str, cited_pages))})"
+
+    return _CITATION.sub(page_label, text)

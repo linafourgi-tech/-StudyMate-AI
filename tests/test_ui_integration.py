@@ -269,6 +269,9 @@ def test_streamlit_upload_quiz_retry_and_history(lecture_pdf: bytes, provider: P
     click(app, "Generate quiz")
     practice = app.session_state["workspace"].practice
     for index, question in enumerate(practice.generated.questions):
+        heading, = [item.proto.body for item in app.get("html") if 'class="sm-question"' in item.proto.body]
+        assert "(p. " in heading and "[p" not in heading
+        assert question.cited_chunks and f"[{question.cited_chunks[0]}]" in question.question
         if question.question_type == "mcq":
             app.radio[0].set_value(question.correct_answer).run()
         else:
@@ -287,6 +290,9 @@ def test_streamlit_upload_quiz_retry_and_history(lecture_pdf: bytes, provider: P
     provider.feedback_timeout = False
     click(app, "Get lecture explanations")
     assert not app.error and len(app.expander) == len(practice.generated.questions)
+    review = " ".join(item.proto.body for item in app.get("html"))
+    assert "(p. 1)" in review and "(p. 2)" in review
+    assert "p1-c1" not in review and "p2-c1" not in review
     click(app, "View progress")
     assert {m.label: m.value for m in app.metric} == {
         "Latest score": "100%", "Overall accuracy": "100%", "Quizzes graded": "1",
