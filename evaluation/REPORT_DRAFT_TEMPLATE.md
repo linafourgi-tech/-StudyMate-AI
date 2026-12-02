@@ -1,32 +1,79 @@
-# Role 7 – Evaluation and Benchmarking Report (Preliminary)
+# Role 7 – Evaluation and Benchmarking Report (Updated Preliminary Results)
+
+**Project:** StudyMate AI (Personalized AI Tutor)  
+**Evaluation status:** Live experiments received and reviewed; human rubric scoring, preparation-time study and post-fix retesting remain pending.  
+**Integrated code tested:** `main`, commit `3b7a23afd9efeffd69c507e63f11be8777782455`.  
+**Live runs:** 2026-12-01 23:41–23:49 UTC (2026-12-02 Istanbul local time).  
+**Model:** `gemini-3.5-flash-lite`; Python 3.12.10, Google GenAI 3.3.0 on the teammate's machine.
 
 ## Evaluation methodology
-We prepared 10 synthetic benchmark cases covering Biology, Statistics, Computer Science, and Health Science. Eight cases contained information supported by the provided text, while two cases tested how the system handles missing information.
 
-A deterministic template-based method was used as the baseline, using manually annotated facts and distractors. The baseline recorded execution time, MCQ format validity, and missing-information handling. The same test cases were selected for comparison with Google Gemini. The benchmark data consists of synthetic teaching examples rather than actual lecture PDFs.
+The evaluation uses **four distinct evidence types**, which must not be combined as though they were equivalent:
 
-Question quality will be evaluated using four criteria: grounding, correctness, clarity, and distractor quality. Each criterion is scored from 0 to 2, giving a maximum of 8 points.
+1. **Synthetic template baseline:** 10 hand-authored teaching cases in `evaluation/benchmark_cases.json`, of which eight are covered and two have missing information. The template receives manually annotated correct facts and distractors and makes no LLM calls. Consequently its very low latency does **not** measure autonomous quiz preparation.
+2. **Live backend Gemini benchmark:** exactly the same 10 synthetic cases, passed through Role 1's LLM backend with direct MCQ prompts (`python -m evaluation.run_benchmarks --mode live`). This is **not** the integrated Role 3 quiz-generation pipeline. The live requests explicitly used temperature 0; the overall configured default is 0.2.
+3. **Live feedback reference evaluation:** six synthetic correct/incorrect answer cases in `evaluation/feedback_cases.json`, through the real Role 4 grading and separate feedback-generation components. The prepared reference fact in each case was provided as its synthetic lecture chunk. Reference score accuracy and answer grounding were checked against those facts.
+4. **Live integrated-app exercise:** two real text-based lecture PDFs, Ethics (20 pages) and Project Management (19 pages), through `app.py` via Streamlit `AppTest`. Tested PDF upload, summary, five-question quizzes, scripted correct/incorrect student answers, grading, explanations, progress and a next adaptive quiz, with up to two UI-level retries when a quiz was rejected.
 
-Feedback quality will be evaluated using three criteria: grading accuracy, supporting evidence, and usefulness. Each criterion is scored from 0 to 2, giving a maximum of 6 points.
+Question-quality criteria are grounding, correctness, clarity and distractors (0–2 each; maximum **8**). Feedback-quality criteria are grading, evidence and usefulness (0–2 each; maximum **6**). The automated tests and format validator only verify behavior or structure; human-rated quality is not implied by passing them. The 15 accepted integrated questions were described as factually checked by the teammate, but full independently verified rubric scores were **not** supplied. A review worksheet is provided separately, with blank official reviewer scores.
 
-Automated validation checks the structure of generated questions, while factual correctness and feedback quality require human review. The final quality scores will be recorded after reviewing the live Gemini outputs.
 ## Results
-- Test cases evaluated: 10 synthetic baseline cases (8 covered cases and 2 missing-information cases).
-- Question-quality mean: N/A (human evaluation pending; 0 cases rated).
-- Feedback-quality mean: N/A (human evaluation pending; 0 cases rated).
-- MCQ format validity: 100% (8 out of 8 baseline MCQs passed structural validation).
-- Missing-information refusal accuracy: 100% (2 out of 2 unsupported baseline cases were correctly marked as not covered).
-- Mean baseline execution latency: 0.03023 ms across 10 synthetic cases (template generation only; not end-to-end quiz latency). Live Gemini latency: N/A (pending measurement).
-- Provider/model and token costs: N/A for the template-based baseline (no API calls). Gemini token usage and estimated cost: N/A (pending live benchmark results).
-- Manual quiz-preparation time: N/A (not measured yet).
-- StudyMate preparation + checking time: N/A (not measured yet).
-- Time saved: N/A (manual and StudyMate preparation times have not yet been measured).
 
-## Limitations and observed failure
-The baseline evaluation used only 10 synthetic test cases rather than real lecture PDFs. Its questions were generated from manually annotated facts and distractors, so the results do not demonstrate the quality of AI-generated questions. Human ratings, actual Gemini performance, and end-to-end application latency have not yet been measured. During local testing, the Gemini API returned a 403 PERMISSION_DENIED error because the Google Cloud project was not eligible for the free tier. Live benchmarking has therefore been requested from a teammate with a working API key. No model-quality failure has yet been confirmed from a live benchmark.
-## Verification
-Automated testing was performed on December 1, 2026, using Python 3.12 and the command `py -3.12 -m pytest -q`. All 796 tests passed in 24.11 seconds.
+| Metric | Baseline (synthetic template) | Gemini live backend (synthetic) |
+|---|---:|---:|
+| Total cases | 10 | 10 |
+| Covered cases yielding valid MCQs | **8/8 (100%)** | **7/8 (87.5%)** |
+| Missing-information refusal correctness | **2/2 (100%)** | **2/2 (100%)** |
+| Incorrect refusal on covered material | 0/8 | **1/8 (`cs_02`)** |
+| Mean per-case execution latency | **0.09495 ms** | **625.78 ms** |
+| Median per-case latency | 0.00665 ms | 588.20 ms |
+| Input / output tokens | N/A (no LLM) | **1,449 / 618** |
+| Estimated cost for entire benchmark | N/A (no LLM) | **$0.001980** |
+| Question quality (/8) | **N/A** (no signed human review) | **N/A** (no signed human review) |
 
-The baseline results file, dated November 17, 2026, contains 10 synthetic cases, including 8 structurally valid MCQs and 2 correctly identified missing-information cases.
+**Interpreting the runner's 70% format-validity output:** its aggregate divides seven valid MCQs by **all 10** cases, counting even the two appropriate missing-information refusals in the denominator. The meaningful MCQ-format rate on *covered* material is **7/8 = 87.5%**. This is a structural metric, not independent question-quality scoring. On `med_02`, the model answered *Filter blood*, which is correct but narrower than the reference *Filter blood and remove waste*. The baseline is a manually supplied template and is not an equal-effort speed competitor to the LLM.
 
-A live Gemini API connection was attempted but returned HTTP 403 PERMISSION_DENIED because the project was not eligible for the free tier. Live benchmark results and human quality ratings are pending. No real lecture PDFs were evaluated in the reported baseline.
+**Live Role 4 grading and feedback:** Six synthetic reference cases, **6/6 (100%)** grading scores matched the gold scores. Twelve model calls were attempted, including **one separate feedback-generation error** (`feedback_06`, `LLMNotInMaterialError`); the grading component's original feedback for that case remained correct. Across the recorded calls, mean latency **681.6 ms**, reported input/output usage **7,300 / 796** tokens, and estimated cost **$0.00418**. Note that usage is not available for the failed separate feedback request; the price estimate may exclude unreported usage. **Human feedback-quality mean (/6): N/A** pending scored review.
+
+**Integrated app with real lecture PDFs:**
+
+| Step | Ethics (20 pages) | Project Management (19 pages) |
+|---|---|---|
+| Upload and sourced summary | PASS | PASS |
+| First mixed quiz (3 MCQ + 2 short) | PASS | PASS |
+| Grading, feedback, progress | PASS (60%, 5/5 explanations) | PASS (60%, 5/5 explanations) |
+| Adaptive quiz generation | **FAIL after 3 validation rejections** | PASS on 3rd attempt (2 rejected attempts) |
+| Adaptive grading, feedback, progress | Not reached | PASS (60%, 5/5 explanations) |
+| API calls recorded | 7 | 9 |
+| Mean provider-call latency | 1924.1 ms | 1898.5 ms |
+| Input / output tokens | 10,944 / 4,670 | 18,729 / 5,825 |
+| Estimated cost | $0.01496 | $0.02018 |
+
+A total of **15 accepted questions** were displayed and graded across the three completed quizzes. The teammate reports their answers, citation evidence and scripted grades were consistent, but the ZIP contains **truncated citation excerpts rather than both original PDFs**; independent end-to-end source verification therefore remains incomplete. The reported 60% quiz scores were produced with **scripted answers**, not real learners.
+
+**Cost basis and totals:** Google Gemini 3.5 Flash-Lite Standard paid-tier prices on 2026-12-02 were **$0.30 per million input tokens** and **$2.50 per million output tokens (including thinking tokens)**. Reference: <https://ai.google.dev/gemini-api/docs/pricing>. The live direct benchmark cost $0.001980, reference grading/feedback cost $0.00418, and two integrated runs cost $0.035139. **Total estimated cost ≈ $0.04130 USD**, excluding an additional diagnostic call and any unreported usage for failed calls, taxes, discounts or billing differences. These figures are estimates, **not actual billed charges**.
+
+**Manual quiz-preparation time:** N/A (not measured).  
+**StudyMate preparation plus checking time:** N/A (not measured).  
+**Time saved:** N/A (no fair timed comparison was performed).  
+**Mean end-to-end app quiz-preparation time:** N/A (provider-call latencies were measured, but not a comparable whole-quiz stopwatch).
+
+## Limitations and observed failures
+
+- **`cs_02`: false refusal.** The provided synthetic lecture explicitly states that a primary key uniquely identifies each row, but Gemini returned `not_in_material`. One supported item therefore produced no MCQ.
+- **`feedback_06`: separate feedback failure.** Reference-score grading was correct, but a subsequent standalone feedback request raised `LLMNotInMaterialError` despite relevant evidence.
+- **Ethics adaptive quiz: integration blocker.** The test recorded three rejected adaptive-quiz attempts. The teammate's reproduction suggests that the current reader/chunker sometimes creates mid-sentence lecture chunks and sentence-fragment topic labels, leading the planner and evidence validator to disagree. A model response also cited a nonexistent `p2-c2` chunk. The source diagnosis is **proposed**, not independently confirmed by a fixed-code retest; relevant team owners should inspect and fix it.
+- **Project Management adaptive quiz:** Two responses failed evidence validation (`answer_evidence_not_cited`) before a third attempt succeeded. Retries need explicit reporting rather than counting only eventual success.
+- **Generalizability:** Only 10 synthetic benchmark inputs, six reference answer cases and two real PDFs were tested. Each trial involved a limited number of calls. Results can vary with model changes, prompts, hardware, lecture content and retries.
+- **Validation limits:** All 796 automated tests use mocks/fakes for LLM calls, so they cannot show live model reliability. Both real-PDF sources were not bundled in the received ZIP; some cited passages were truncated to 600 characters. The reported fact check is the teammate's, and no complete independent PDF verification has been performed here.
+- **Evaluation still pending:** Question-quality and feedback-quality rubric scores require explicit reviewer scoring; no manual-vs-assisted preparation-time trial was conducted. Learner responses were scripted, not evidence of learner outcomes.
+
+## Verification and reproducibility
+
+- **Integrated code tested:** main commit `3b7a23afd9efeffd69c507e63f11be8777782455`; run 2026-12-01 23:41–23:49 UTC.
+- **Automated tests:** `python -m pytest -q` — **796 passed in 15.26 s**, exit code 0 (teammate, Python 3.12.10); an earlier local run on the user's machine also reported **796 passed in 24.11 s**.
+- **Baseline:** `python -m evaluation.run_benchmarks --mode baseline --output Sarah_Evaluation_Results/baseline_results.json`.
+- **Live benchmark:** `python -m evaluation.run_benchmarks --mode live --input-price 0.30 --output-price 2.50 --output Sarah_Evaluation_Results/live_results.json`.
+- **Configuration:** provider Gemini; reported model `gemini-3.5-flash-lite`; temperature 0.2 by default; max output tokens 1024; max retries 1; validation retries 1; `.env` and API keys excluded from archived results.
+- **Archived evidence:** `baseline_results.json`, `live_results.json`, `feedback_results.json`, `integrated_app_results.json`, `automated_test_results.txt`, `model_configuration.json`, `evaluation_summary.md` (seven-file ZIP supplied by teammate).
+- **Not yet verified:** any fix to Ethics adaptive generation, independent review against the full original real lecture PDFs, signed rubric grades, source PDF hashes and timed human-preparation experiments.
