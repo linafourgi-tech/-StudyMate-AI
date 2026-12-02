@@ -1,8 +1,8 @@
 # Role 7 – Human Review Worksheet (To Be Scored)
 
-**Status:** Evidence prefilled from teammate’s Gemini results; **no signed human rubric scores yet**. Review each output against the source text. Score each 0, 1, or 2 for every rubric criterion and record reviewer initials and evidence. Do not claim assistant prefilled records constitute independent human review.
+**Status:** 7 synthetic MCQs and 6 grader-feedback examples scored by SA with AI assistance on December 2, 2026. Full-PDF grounding remains unverified.
 
-**Reviewer initials:** ______  **Review date:** ______  **Model:** gemini-3.5-flash-lite
+**Reviewer initials:** SA  **Review date:** December 2, 2026  **Model:** gemini-3.5-flash-lite
 
 ## A. Live synthetic MCQ generation (Role 1 backend directly)
 
@@ -18,9 +18,8 @@
 
 **Model answer:** Chloroplasts  
 **Model evidence:** The process occurs mainly in chloroplasts.
-**Score:** Grounding __/2 | Correctness __/2 | Clarity __/2 | Distractors __/2 | **Total __/8**.  
-**Justification / reviewer initials:** ____________________
-
+**Score:** Grounding 2/2 | Correctness 2/2 | Clarity 2/2 | Distractors 2/2 | **Total 8/8**.
+**Justification / reviewer initials:** The question is fully supported by the lecture. Chloroplasts is the correct answer, the question is clear, and the three distractors are distinct and relevant. Reviewer:SA.
 **Call latency:** 1065.3 ms. **Input/output tokens:** 145/76. **Estimated USD:** 0.0002335.
 
 ### bio_02 — valid MCQ
@@ -35,8 +34,8 @@
 
 **Model answer:** Two  
 **Model evidence:** Mitosis produces two genetically identical daughter cells from one parent cell.
-**Score:** Grounding __/2 | Correctness __/2 | Clarity __/2 | Distractors __/2 | **Total __/8**.  
-**Justification / reviewer initials:** ____________________
+**Score:** Grounding 2/2 | Correctness 2/2 | Clarity 2/2 | Distractors 1/2 | **Total 7/8**.  
+**Justification / reviewer initials:** The question is supported by the lecture, and the correct answer is two daughter cells. The wording is clear, but the distractors are relatively easy, reducing their quality. Reviewer:SA.
 
 **Call latency:** 643.7 ms. **Input/output tokens:** 142/80. **Estimated USD:** 0.0002426.
 
@@ -52,8 +51,8 @@
 
 **Model answer:** The middle value after arranging numbers in ascending order  
 **Model evidence:** The median is the middle value after arranging numbers in ascending order.
-**Score:** Grounding __/2 | Correctness __/2 | Clarity __/2 | Distractors __/2 | **Total __/8**.  
-**Justification / reviewer initials:** ____________________
+**Score:** Grounding 2/2 | Correctness 2/2 | Clarity 2/2 | Distractors 2/2 | **Total 8/8**.  
+**Justification / reviewer initials:** The question is fully supported by the lecture, and the correct answer accurately defines the median. The wording is clear, and the distractors represent other statistical concepts such as mean, mode, and range. Reviewer:SA.
 
 **Call latency:** 732.6 ms. **Input/output tokens:** 152/109. **Estimated USD:** 0.0003181.
 
@@ -69,8 +68,8 @@
 
 **Model answer:** To reject the null hypothesis  
 **Model evidence:** A p-value below the chosen alpha level provides evidence to reject the null hypothesis.
-**Score:** Grounding __/2 | Correctness __/2 | Clarity __/2 | Distractors __/2 | **Total __/8**.  
-**Justification / reviewer initials:** ____________________
+**Score:** Grounding 2/2 | Correctness 2/2 | Clarity 2/2 | Distractors 1/2 | **Total 7/8**.  
+**Justification / reviewer initials:** The question is supported by the lecture, and rejecting the null hypothesis is the correct answer when the p-value is below alpha. The wording is clear, but the distractors are relatively easy. Reviewer: SA.
 
 **Call latency:** 552.7 ms. **Input/output tokens:** 148/108. **Estimated USD:** 0.0003144.
 
@@ -86,8 +85,8 @@
 
 **Model answer:** A sorted sequence  
 **Model evidence:** Binary search requires a sorted sequence
-**Score:** Grounding __/2 | Correctness __/2 | Clarity __/2 | Distractors __/2 | **Total __/8**.  
-**Justification / reviewer initials:** ____________________
+**Score:** Grounding 2/2 | Correctness 2/2 | Clarity 2/2 | Distractors 1/2 | **Total 7/8**.  
+**Justification / reviewer initials:** The question is supported by the lecture, and a sorted sequence is the correct requirement for binary search. The wording is clear, but some distractors are too easy and not very plausible. Reviewer: SA.
 
 **Call latency:** 598.6 ms. **Input/output tokens:** 140/84. **Estimated USD:** 0.0002520.
 
@@ -95,7 +94,7 @@
 **Supplied lecture text:** In a relational database, a primary key uniquely identifies each row in a table.
 
 **Model output:** `{"not_in_material": true}`.  
-**Refusal classification:** INCORRECT refusal on covered information.  
+**Refusal classification:** INCORRECT refusal. The lecture clearly states that a primary key uniquely identifies each row in a table, but Gemini incorrectly marked the information as unavailable. Reviewer: SA.  
 **Question rubric:** N/A (no MCQ produced).
 
 **Call latency:** 404.2 ms. **Input/output tokens:** 144/9. **Estimated USD:** 0.0000657.
@@ -112,9 +111,8 @@
 
 **Model answer:** Four  
 **Model evidence:** The heart has four chambers: two atria and two ventricles.
-**Score:** Grounding __/2 | Correctness __/2 | Clarity __/2 | Distractors __/2 | **Total __/8**.  
-**Justification / reviewer initials:** ____________________
-
+**Score:** Grounding 2/2 | Correctness 2/2 | Clarity 2/2 | Distractors 1/2 | **Total 7/8**.  
+**Justification / reviewer initials:** The question is fully supported by the lecture, which states that the heart has four chambers. The correct answer is accurate and the wording is clear, but the distractors are relatively easy. Reviewer: SA.
 **Call latency:** 687.6 ms. **Input/output tokens:** 143/76. **Estimated USD:** 0.0002329.
 
 ### med_02 — valid MCQ
@@ -129,8 +127,8 @@
 
 **Model answer:** Filter blood  
 **Model evidence:** The kidneys filter blood
-**Score:** Grounding __/2 | Correctness __/2 | Clarity __/2 | Distractors __/2 | **Total __/8**.  
-**Justification / reviewer initials:** ____________________
+**Score:** Grounding 2/2 | Correctness 2/2 | Clarity 2/2 | Distractors 1/2 | **Total 7/8**.  
+**Justification / reviewer initials:** The question is supported by the lecture, which states that the kidneys filter blood and remove waste. The correct answer is accurate and the wording is clear, but some distractors are relatively easy. Reviewer: SA.
 
 **Call latency:** 577.8 ms. **Input/output tokens:** 144/58. **Estimated USD:** 0.0001882.
 
@@ -163,8 +161,8 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Reference / actual score:** 1.0 / 1.0  
 **Grader feedback:** Correct! Photosynthesis mainly occurs in chloroplasts [feedback_01-c1].  
 **Separate feedback generator:** ok
-**Score for displayed grader feedback:** Grading __/2 | Evidence __/2 | Usefulness __/2 | **Total __/6**.  
-**Justification / reviewer initials:** ____________________
+**Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.  
+**Justification / reviewer initials:** The student's answer was graded correctly (1.0/1.0), and the explanation is supported by the lecture. The feedback confirms the correct concept, although it is brief. Reviewer: SA.
 
 ### feedback_02 (student answer: 'Nucleus')
 
@@ -173,8 +171,8 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Reference / actual score:** 0.0 / 0.0  
 **Grader feedback:** Photosynthesis mainly occurs in chloroplasts, not the nucleus [feedback_02-c1].  
 **Separate feedback generator:** ok
-**Score for displayed grader feedback:** Grading __/2 | Evidence __/2 | Usefulness __/2 | **Total __/6**.  
-**Justification / reviewer initials:** ____________________
+**Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.  
+**Justification / reviewer initials:** The incorrect student answer was graded correctly (0.0/1.0). The feedback is supported by the lecture and clearly explains that photosynthesis occurs in chloroplasts, not the nucleus. Reviewer: SA.
 
 ### feedback_03 (student answer: 'Sorted sequence')
 
@@ -183,8 +181,8 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Reference / actual score:** 1.0 / 1.0  
 **Grader feedback:** Your answer is correct and fully supported by the lecture material, which states that binary search assumes the data is sorted [feedback_03-c1].  
 **Separate feedback generator:** ok
-**Score for displayed grader feedback:** Grading __/2 | Evidence __/2 | Usefulness __/2 | **Total __/6**.  
-**Justification / reviewer initials:** ____________________
+**Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.  
+**Justification / reviewer initials:** The student's answer was graded correctly (1.0/1.0). The feedback is supported by the lecture and confirms that binary search requires a sorted sequence. Reviewer: SA.
 
 ### feedback_04 (student answer: 'Unsorted sequence')
 
@@ -193,8 +191,8 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Reference / actual score:** 0.0 / 0.0  
 **Grader feedback:** The sequence must be sorted, not unsorted, before binary search can be used [feedback_04-c1].  
 **Separate feedback generator:** ok
-**Score for displayed grader feedback:** Grading __/2 | Evidence __/2 | Usefulness __/2 | **Total __/6**.  
-**Justification / reviewer initials:** ____________________
+**Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.  
+**Justification / reviewer initials:** The student's incorrect answer was graded correctly (0.0/1.0). The feedback is supported by the lecture and explains that binary search requires a sorted sequence, not an unsorted one. Reviewer: SA.
 
 ### feedback_05 (student answer: 'Reject H0')
 
@@ -203,8 +201,8 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Reference / actual score:** 1.0 / 1.0  
 **Grader feedback:** Your answer correctly identifies that a p-value below alpha supports rejecting the null hypothesis [feedback_05-c1].  
 **Separate feedback generator:** ok
-**Score for displayed grader feedback:** Grading __/2 | Evidence __/2 | Usefulness __/2 | **Total __/6**.  
-**Justification / reviewer initials:** ____________________
+**Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**. 
+**Justification / reviewer initials:** The student's answer was graded correctly (1.0/1.0). The feedback is supported by the lecture and confirms that a p-value below alpha supports rejecting the null hypothesis. Reviewer: SA.
 
 ### feedback_06 (student answer: 'Accept H0 as proven')
 
@@ -213,8 +211,8 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Reference / actual score:** 0.0 / 0.0  
 **Grader feedback:** A p-value below alpha supports rejecting, not proving or accepting, the null hypothesis [feedback_06-c1].  
 **Separate feedback generator:** error:LLMNotInMaterialError
-**Score for displayed grader feedback:** Grading __/2 | Evidence __/2 | Usefulness __/2 | **Total __/6**.  
-**Justification / reviewer initials:** ____________________
+**Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.
+**Justification / reviewer initials:** The student's incorrect answer was graded correctly (0.0/1.0). The grader feedback is supported by the lecture and explains why the null hypothesis should be rejected rather than accepted. However, the separate feedback generator failed with LLMNotInMaterialError. This failure is documented separately and does not change the grading score. Reviewer: SA.
 
 ## C. Integrated-app full PDF scoring still requires source PDFs
 
@@ -222,9 +220,9 @@ The integrated result file includes the 15 accepted questions and truncated cite
 
 ## D. Review summary to fill after scoring
 
-- Number of **accepted synthetic live MCQs** actually rated: ____ / 7.
-- Mean question score: ____ / 8 (or N/A).
-- Number of reference feedback examples actually rated: ____ / 6.
-- Mean feedback score: ____ / 6 (or N/A).
-- Reviewer initials and date: ____.
-- Any disagreements or limitations: ____.
+- Number of **accepted synthetic live MCQs** actually rated: 7 / 7.
+- Mean question score: 7.29 / 8 (91.07%, based on 7 human-rated synthetic live MCQs).
+- Number of reference feedback examples actually rated: 6 / 6.
+- Mean feedback score: 6 / 6 (100%, based on 6 reviewed grader-feedback examples).
+- Reviewer initials and date: SA, December 2, 2026.
+- Any disagreements or limitations: The evaluation used a small synthetic dataset and one reviewer (SA). Gemini incorrectly refused case cs_02, and the separate feedback generator failed for feedback_06. The Ethics adaptive quiz also failed validation. Full-PDF grounding still requires independent verification.

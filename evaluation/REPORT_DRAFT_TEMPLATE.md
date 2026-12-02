@@ -1,7 +1,7 @@
 # Role 7 – Evaluation and Benchmarking Report (Updated Preliminary Results)
 
 **Project:** StudyMate AI (Personalized AI Tutor)  
-**Evaluation status:** Live experiments received and reviewed; human rubric scoring, preparation-time study and post-fix retesting remain pending.  
+**Evaluation status:** 7 synthetic MCQs and 6 grader-feedback examples scored by SA with AI assistance on December 2, 2026. Full-PDF verification, preparation-time study, and post-fix retesting remain pending.  
 **Integrated code tested:** `main`, commit `3b7a23afd9efeffd69c507e63f11be8777782455`.  
 **Live runs:** 2026-12-01 23:41–23:49 UTC (2026-12-02 Istanbul local time).  
 **Model:** `gemini-3.5-flash-lite`; Python 3.12.10, Google GenAI 3.3.0 on the teammate's machine.
@@ -15,7 +15,7 @@ The evaluation uses **four distinct evidence types**, which must not be combined
 3. **Live feedback reference evaluation:** six synthetic correct/incorrect answer cases in `evaluation/feedback_cases.json`, through the real Role 4 grading and separate feedback-generation components. The prepared reference fact in each case was provided as its synthetic lecture chunk. Reference score accuracy and answer grounding were checked against those facts.
 4. **Live integrated-app exercise:** two real text-based lecture PDFs, Ethics (20 pages) and Project Management (19 pages), through `app.py` via Streamlit `AppTest`. Tested PDF upload, summary, five-question quizzes, scripted correct/incorrect student answers, grading, explanations, progress and a next adaptive quiz, with up to two UI-level retries when a quiz was rejected.
 
-Question-quality criteria are grounding, correctness, clarity and distractors (0–2 each; maximum **8**). Feedback-quality criteria are grading, evidence and usefulness (0–2 each; maximum **6**). The automated tests and format validator only verify behavior or structure; human-rated quality is not implied by passing them. The 15 accepted integrated questions were described as factually checked by the teammate, but full independently verified rubric scores were **not** supplied. A review worksheet is provided separately, with blank official reviewer scores.
+Question-quality criteria are grounding, correctness, clarity and distractors (0–2 each; maximum **8**). Feedback-quality criteria are grading, evidence and usefulness (0–2 each; maximum **6**). The automated tests and format validator only verify behavior or structure; human-rated quality is not implied by passing them. The 15 accepted integrated questions were described as factually checked by the teammate, but full independently verified rubric scores were **not** supplied.The review worksheet now includes AI-assisted scores by SA for 7 synthetic MCQs and 6 grader-feedback examples. The integrated real-PDF questions have not been independently scored.
 
 ## Results
 
@@ -29,11 +29,11 @@ Question-quality criteria are grounding, correctness, clarity and distractors (0
 | Median per-case latency | 0.00665 ms | 588.20 ms |
 | Input / output tokens | N/A (no LLM) | **1,449 / 618** |
 | Estimated cost for entire benchmark | N/A (no LLM) | **$0.001980** |
-| Question quality (/8) | **N/A** (no signed human review) | **N/A** (no signed human review) |
+| Question quality (/8) | N/A (not human-rated) | **7.29/8 (91.07%)** — 7 synthetic MCQs reviewed by SA with AI assistance |
 
 **Interpreting the runner's 70% format-validity output:** its aggregate divides seven valid MCQs by **all 10** cases, counting even the two appropriate missing-information refusals in the denominator. The meaningful MCQ-format rate on *covered* material is **7/8 = 87.5%**. This is a structural metric, not independent question-quality scoring. On `med_02`, the model answered *Filter blood*, which is correct but narrower than the reference *Filter blood and remove waste*. The baseline is a manually supplied template and is not an equal-effort speed competitor to the LLM.
 
-**Live Role 4 grading and feedback:** Six synthetic reference cases, **6/6 (100%)** grading scores matched the gold scores. Twelve model calls were attempted, including **one separate feedback-generation error** (`feedback_06`, `LLMNotInMaterialError`); the grading component's original feedback for that case remained correct. Across the recorded calls, mean latency **681.6 ms**, reported input/output usage **7,300 / 796** tokens, and estimated cost **$0.00418**. Note that usage is not available for the failed separate feedback request; the price estimate may exclude unreported usage. **Human feedback-quality mean (/6): N/A** pending scored review.
+**Live Role 4 grading and feedback:** Six synthetic reference cases, **6/6 (100%)** grading scores matched the gold scores. Twelve model calls were attempted, including **one separate feedback-generation error** (`feedback_06`, `LLMNotInMaterialError`); the grading component's original feedback for that case remained correct. Across the recorded calls, mean latency **681.6 ms**, reported input/output usage **7,300 / 796** tokens, and estimated cost **$0.00418**. Note that usage is not available for the failed separate feedback request; the price estimate may exclude unreported usage.**Human feedback-quality mean: 6/6 (100%)**, based on 6 synthetic grader-feedback examples reviewed by SA with AI assistance. The separate feedback-generation failure in feedback_06 is reported independently.
 
 **Integrated app with real lecture PDFs:**
 
@@ -66,7 +66,7 @@ A total of **15 accepted questions** were displayed and graded across the three 
 - **Project Management adaptive quiz:** Two responses failed evidence validation (`answer_evidence_not_cited`) before a third attempt succeeded. Retries need explicit reporting rather than counting only eventual success.
 - **Generalizability:** Only 10 synthetic benchmark inputs, six reference answer cases and two real PDFs were tested. Each trial involved a limited number of calls. Results can vary with model changes, prompts, hardware, lecture content and retries.
 - **Validation limits:** All 796 automated tests use mocks/fakes for LLM calls, so they cannot show live model reliability. Both real-PDF sources were not bundled in the received ZIP; some cited passages were truncated to 600 characters. The reported fact check is the teammate's, and no complete independent PDF verification has been performed here.
-- **Evaluation still pending:** Question-quality and feedback-quality rubric scores require explicit reviewer scoring; no manual-vs-assisted preparation-time trial was conducted. Learner responses were scripted, not evidence of learner outcomes.
+- - **Remaining evaluation limitations:** Seven synthetic MCQs and six grader-feedback examples were scored by SA with AI assistance. The results are limited to one reviewer and a small dataset. Independent verification against the complete lecture PDFs, a manual-versus-AI preparation-time comparison, and post-fix testing of the Ethics adaptive quiz are still pending.
 
 ## Verification and reproducibility
 
@@ -76,4 +76,4 @@ A total of **15 accepted questions** were displayed and graded across the three 
 - **Live benchmark:** `python -m evaluation.run_benchmarks --mode live --input-price 0.30 --output-price 2.50 --output Sarah_Evaluation_Results/live_results.json`.
 - **Configuration:** provider Gemini; reported model `gemini-3.5-flash-lite`; temperature 0.2 by default; max output tokens 1024; max retries 1; validation retries 1; `.env` and API keys excluded from archived results.
 - **Archived evidence:** `baseline_results.json`, `live_results.json`, `feedback_results.json`, `integrated_app_results.json`, `automated_test_results.txt`, `model_configuration.json`, `evaluation_summary.md` (seven-file ZIP supplied by teammate).
-- **Not yet verified:** any fix to Ethics adaptive generation, independent review against the full original real lecture PDFs, signed rubric grades, source PDF hashes and timed human-preparation experiments.
+- **Not yet verified:** Ethics adaptive quiz fixes, independent review against the complete original lecture PDFs, source PDF hashes, and timed human-preparation experiments. The synthetic quality scores were reviewed by SA with AI assistance and do not represent independent validation of the full application.
