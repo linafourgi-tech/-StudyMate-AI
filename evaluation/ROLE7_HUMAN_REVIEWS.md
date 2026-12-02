@@ -1,4 +1,4 @@
-# Role 7 – Human Review Worksheet (To Be Scored)
+# Role 7 – Human Review Worksheet (AI-Assisted Scoring Completed)
 
 **Status:** 7 synthetic MCQs and 6 grader-feedback examples scored by SA with AI assistance on December 2, 2026. Full-PDF grounding remains unverified.
 
@@ -172,7 +172,7 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Grader feedback:** Photosynthesis mainly occurs in chloroplasts, not the nucleus [feedback_02-c1].  
 **Separate feedback generator:** ok
 **Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.  
-**Justification / reviewer initials:** The incorrect student answer was graded correctly (0.0/1.0). The feedback is supported by the lecture and clearly explains that photosynthesis occurs in chloroplasts, not the nucleus. Reviewer: SA.
+**Justification / reviewer initials:** The incorrect student answer was graded correctly (0.0/0.0). The feedback is supported by the lecture and clearly explains that photosynthesis occurs in chloroplasts, not the nucleus. Reviewer: SA.
 
 ### feedback_03 (student answer: 'Sorted sequence')
 
@@ -192,7 +192,7 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Grader feedback:** The sequence must be sorted, not unsorted, before binary search can be used [feedback_04-c1].  
 **Separate feedback generator:** ok
 **Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.  
-**Justification / reviewer initials:** The student's incorrect answer was graded correctly (0.0/1.0). The feedback is supported by the lecture and explains that binary search requires a sorted sequence, not an unsorted one. Reviewer: SA.
+**Justification / reviewer initials:** The student's incorrect answer was graded correctly (0.0/0.0). The feedback is supported by the lecture and explains that binary search requires a sorted sequence, not an unsorted one. Reviewer: SA.
 
 ### feedback_05 (student answer: 'Reject H0')
 
@@ -212,13 +212,13 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 **Grader feedback:** A p-value below alpha supports rejecting, not proving or accepting, the null hypothesis [feedback_06-c1].  
 **Separate feedback generator:** error:LLMNotInMaterialError
 **Score for displayed grader feedback:** Grading 2/2 | Evidence 2/2 | Usefulness 2/2 | **Total 6/6**.
-**Justification / reviewer initials:** The student's incorrect answer was graded correctly (0.0/1.0). The grader feedback is supported by the lecture and explains why the null hypothesis should be rejected rather than accepted. However, the separate feedback generator failed with LLMNotInMaterialError. This failure is documented separately and does not change the grading score. Reviewer: SA.
+**Justification / reviewer initials:** The student's incorrect answer was graded correctly (0.0/0.0). The grader feedback is supported by the lecture and explains why the null hypothesis should be rejected rather than accepted. However, the separate feedback generator failed with LLMNotInMaterialError. This failure is documented separately and does not change the grading score. Reviewer: SA.
 
 ## C. Integrated-app full PDF scoring still requires source PDFs
 
 The integrated result file includes the 15 accepted questions and truncated cited chunks from two real lectures, but **not the two full PDFs**. Independent assessment of entire lecture grounding and an accurate score requires obtaining the permitted original PDFs and checking evidence at the cited pages. Mark unverified criteria N/A until then. The Ethics adaptive quiz failed three validation attempts.
 
-## D. Review summary to fill after scoring
+## D. Completed Review Summary (AI-Assisted)
 
 - Number of **accepted synthetic live MCQs** actually rated: 7 / 7.
 - Mean question score: 7.29 / 8 (91.07%, based on 7 human-rated synthetic live MCQs).
