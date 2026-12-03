@@ -47,7 +47,9 @@ def _sidebar(space: Workspace, profile: StudentProfile) -> None:
                       type="primary" if view == st.session_state.view else "tertiary",
                       on_click=go, args=(view,))
         lecture = space.lecture
-        level = PersonalizationEngine().next_difficulty(profile).value
+        level = PersonalizationEngine().next_difficulty(
+            profile, lecture_id=lecture.lecture_id if lecture else None,
+        ).value
         st.html('<div class="sm-side"><div class="sm-label">Active lecture</div>'
                 f'<div class="sm-side-name">{escape(lecture.filename) if lecture else "No PDF open"}</div>'
                 f'<div class="sm-label">Next quiz difficulty</div>{badge(level.title(), level)}</div>')
