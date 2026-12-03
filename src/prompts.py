@@ -271,6 +271,11 @@ def format_lecture_context(
     return _render_context(chunks, max_chars, check_ids=False).text
 
 
+def grounded_user_prompt(context: LectureContext, user_input: str) -> str:
+    """Keep application input separate from the original, delimited source passages."""
+    return f"{context.text}\n\nStudent input:\n{neutralize_delimiters(user_input.strip())}"
+
+
 def _grounded(
     task_instructions: str,
     chunks: Sequence[LectureChunk],
@@ -290,13 +295,9 @@ def _grounded(
     context = context_builder(chunks, max_context_chars)
     rules = GROUNDING_RULES_JSON if response_format == "json" else GROUNDING_RULES
     system_prompt = f"{TUTOR_ROLE}\n\n{rules}\n\nTask:\n{task_instructions.strip()}"
-    user_prompt = (
-        f"{context.text}\n\n"
-        f"Student input:\n{neutralize_delimiters(user_input.strip())}"
-    )
     request = LLMRequest(
         system_prompt=system_prompt,
-        user_prompt=user_prompt,
+        user_prompt=grounded_user_prompt(context, user_input),
         response_format=response_format,
         temperature=temperature,
         max_output_tokens=max_output_tokens,

@@ -355,6 +355,7 @@ class LLMService:
 
     def generate_structured(
         self, request: LLMRequest, output_model: type[T], *, validate_output: Callable[[T], None] | None = None,
+        on_not_in_material: Callable[[], str | None] | None = None,
     ) -> T:
         """Request JSON output and validate it against a Pydantic model.
 
@@ -367,7 +368,9 @@ class LLMService:
 
         Not-covered fallback (grounded requests): if the model answers with the
         not-covered fallback (``NOT_IN_MATERIAL_JSON`` or the plain phrase),
-        ``LLMNotInMaterialError`` is raised at once, without a re-ask. To get it
+        ``LLMNotInMaterialError`` is raised by default. A caller may supply
+        ``on_not_in_material`` to provide an evidence-backed user prompt for one
+        re-ask within the same retry budget. Returning None accepts the refusal. To get it
         as data instead, give ``output_model`` a field
         ``not_in_material: bool = False`` and defaults for its other fields; the
         fallback is then returned as an instance with ``not_in_material=True``.
@@ -377,7 +380,7 @@ class LLMService:
             LLMResponseError: if no valid output is produced.
             (plus every error that ``generate`` can raise)
         """
-        return self._generate_structured(request, output_model, validate_output)[0]
+        return self._generate_structured(request, output_model, validate_output, on_not_in_material)[0]
 
     def generate_structured_with_response(
         self, request: LLMRequest, model_class: type[T]
@@ -400,6 +403,7 @@ class LLMService:
 
     def _generate_structured(
         self, request: LLMRequest, output_model: type[T], validate_output: Callable[[T], None] | None = None,
+        on_not_in_material: Callable[[], str | None] | None = None,
     ) -> tuple[T, LLMResponse]:
         schema = json.dumps(output_model.model_json_schema(), ensure_ascii=False)
         system_prompt = (
@@ -421,6 +425,12 @@ class LLMService:
             response = self._generate(structured_request, deadline)
             content = _strip_code_fence(response.content)
             if is_not_in_material(content):
+                if on_not_in_material is not None and attempt <= self.settings.validation_retries:
+                    retry_prompt = on_not_in_material()
+                    on_not_in_material = None
+                    if retry_prompt:
+                        structured_request = structured_request.model_copy(update={"user_prompt": retry_prompt})
+                        continue
                 return self._not_in_material_result(content, output_model), response
             try:
                 result = output_model.model_validate_json(content)
