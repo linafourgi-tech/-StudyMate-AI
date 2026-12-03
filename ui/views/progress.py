@@ -39,7 +39,10 @@ def _history(rows: list[dict[str, Any]]) -> None:
 
 def progress_view(space: Workspace, profile: StudentProfile) -> None:
     lecture = space.lecture
-    data = dashboard_data(profile, PersonalizationEngine(), lecture_topics(lecture.chunks) if lecture else [])
+    data = dashboard_data(
+        profile, PersonalizationEngine(), lecture_topics(lecture.chunks) if lecture else [],
+        lecture_id=lecture.lecture_id if lecture else None,
+    )
     history = data["score_history"]
     plan = data["next_quiz"]
     title("Study progress", "Your graded attempts, topic accuracy, and next practice plan.")

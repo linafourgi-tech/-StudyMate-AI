@@ -124,19 +124,26 @@ def dashboard_data(
     profile: StudentProfile,
     engine: PersonalizationEngine | None = None,
     available_topics: list[str] | None = None,
+    lecture_id: str | None = None,
 ) -> dict[str, Any]:
-    """Everything the dashboard needs in one call."""
+    """Everything the dashboard needs in one call.
+
+    Scores, history and accuracy cover every lecture. Topic mastery, weak and
+    strong topics and the next quiz cover only ``lecture_id`` when it is given,
+    so the Progress page agrees with the quiz the student will actually get.
+    """
     engine = engine or PersonalizationEngine()
+    scoped = engine.for_lecture(profile, lecture_id)
     return {
         "student_id": profile.student_id,
         "total_attempts": len(profile.attempts),
         "overall_accuracy": overall_accuracy(profile),
         "score_history": score_history(profile),
         "difficulty_history": difficulty_history(profile),
-        "topics": topic_summary(profile, engine),
-        "weak_topics": engine.weak_topics(profile),
-        "strong_topics": engine.strong_topics(profile),
+        "topics": topic_summary(scoped, engine),
+        "weak_topics": engine.weak_topics(scoped),
+        "strong_topics": engine.strong_topics(scoped),
         "improvement": improvement(profile),
-        "weak_topic_gain": weak_topic_gain(profile, engine),
-        "next_quiz": engine.plan_next_quiz(profile, available_topics).to_dict(),
+        "weak_topic_gain": weak_topic_gain(scoped, engine),
+        "next_quiz": engine.plan_next_quiz(profile, available_topics, lecture_id=lecture_id).to_dict(),
     }

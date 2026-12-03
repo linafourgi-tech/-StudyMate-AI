@@ -141,7 +141,9 @@ def practice_view(space: Workspace, profile: StudentProfile, store: ProfileStore
     if lecture is None:
         needs_lecture()
     elif practice is None:
-        plan = PersonalizationEngine().plan_next_quiz(profile, lecture_topics(lecture.chunks))
+        plan = PersonalizationEngine().plan_next_quiz(
+            profile, lecture_topics(lecture.chunks), lecture_id=lecture.lecture_id,
+        )
         with st.container(border=True):
             heading("Your quiz plan")
             st.html(f'{badge(plan.difficulty.value.title(), plan.difficulty.value)} '
