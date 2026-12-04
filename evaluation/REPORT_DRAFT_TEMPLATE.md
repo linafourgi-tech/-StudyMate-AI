@@ -1,7 +1,7 @@
 # Role 7 – Evaluation and Benchmarking Report (Updated Preliminary Results)
 
 **Project:** StudyMate AI (Personalized AI Tutor)  
-**Evaluation status:** 7 synthetic MCQs and 6 grader-feedback examples scored by SA with AI assistance on December 2, 2026. Full-PDF verification, preparation-time study, and post-fix retesting remain pending.  
+**Evaluation status:** 7 synthetic MCQs and 6 grader-feedback examples scored by SA with AI assistance on December 2, 2026. A preliminary one-trial manual-vs-AI timing comparison has been completed; full independent PDF-grounding verification remains pending. The original integrated results below are historical results from commit `3b7a23a`. A teammate later reported a successful post-fix Ethics adaptive retest on `18f72c3` (PR #18).  
 **Integrated code tested:** `main`, commit `3b7a23afd9efeffd69c507e63f11be8777782455`.  
 **Live runs:** 2026-12-01 23:41–23:49 UTC (2026-12-02 Istanbul local time).  
 **Model:** `gemini-3.5-flash-lite`; Python 3.12.10, Google GenAI 3.3.0 on the teammate's machine.
@@ -42,7 +42,7 @@ Question-quality criteria are grounding, correctness, clarity and distractors (0
 | Upload and sourced summary | PASS | PASS |
 | First mixed quiz (3 MCQ + 2 short) | PASS | PASS |
 | Grading, feedback, progress | PASS (60%, 5/5 explanations) | PASS (60%, 5/5 explanations) |
-| Adaptive quiz generation | **FAIL after 3 validation rejections** | PASS on 3rd attempt (2 rejected attempts) |
+| Adaptive quiz generation | **Historical FAIL** after 3 validation rejections on `3b7a23a`; later fixed in PR #18 | PASS on 3rd attempt (2 rejected attempts) on `3b7a23a` |
 | Adaptive grading, feedback, progress | Not reached | PASS (60%, 5/5 explanations) |
 | API calls recorded | 7 | 9 |
 | Mean provider-call latency | 1924.1 ms | 1898.5 ms |
@@ -62,7 +62,7 @@ A total of **15 accepted questions** were displayed and graded across the three 
 
 - **`cs_02`: false refusal.** The provided synthetic lecture explicitly states that a primary key uniquely identifies each row, but Gemini returned `not_in_material`. One supported item therefore produced no MCQ.
 - **`feedback_06`: separate feedback failure.** Reference-score grading was correct, but a subsequent standalone feedback request raised `LLMNotInMaterialError` despite relevant evidence.
-- **Ethics adaptive quiz: integration blocker.** The test recorded three rejected adaptive-quiz attempts. The teammate's reproduction suggests that the current reader/chunker sometimes creates mid-sentence lecture chunks and sentence-fragment topic labels, leading the planner and evidence validator to disagree. A model response also cited a nonexistent `p2-c2` chunk. The source diagnosis is **proposed**, not independently confirmed by a fixed-code retest; relevant team owners should inspect and fix it.
+- **Ethics adaptive quiz: historical failure, subsequently resolved.** On the historical `3b7a23a` run, three adaptive-quiz attempts were rejected; fragmented topic labels and incomplete source passages were suspected contributors. PR #18 (`18f72c3`) subsequently addressed the issue. The PR reviewer reports that 12/12 naturally planned adaptive quizzes validated in a later live Gemini retest on the original Ethics PDF. Those post-fix runs were reported by a teammate, not independently repeated as part of Role 7's original benchmark.
 - **Project Management adaptive quiz:** Two responses failed evidence validation (`answer_evidence_not_cited`) before a third attempt succeeded. Retries need explicit reporting rather than counting only eventual success.
 - **Generalizability:** Only 10 synthetic benchmark inputs, six reference answer cases and two real PDFs were tested. Each trial involved a limited number of calls. Results can vary with model changes, prompts, hardware, lecture content and retries.
 - **Validation limits:** All 796 automated tests use mocks/fakes for LLM calls, so they cannot show live model reliability. Both real-PDF sources were not bundled in the received ZIP; some cited passages were truncated to 600 characters. The reported fact check is the teammate's, and no complete independent PDF verification has been performed here.
@@ -71,9 +71,9 @@ A total of **15 accepted questions** were displayed and graded across the three 
 ## Verification and reproducibility
 
 - **Integrated code tested:** main commit `3b7a23afd9efeffd69c507e63f11be8777782455`; run 2026-12-01 23:41–23:49 UTC.
-- **Automated tests:** `python -m pytest -q` — **796 passed in 15.26 s**, exit code 0 (teammate, Python 3.12.10); an earlier local run on the user's machine also reported **796 passed in 24.11 s**.
+- **Automated tests:** Historical integrated baseline (`3b7a23a`): **796 passed in 15.26 s** (teammate, Python 3.12.10); an earlier local run also reported **796 passed in 24.11 s**. The PR reviewer reports **834 passing tests on updated main `18f72c3`**. Automated test counts are not a measurement of live LLM accuracy.
 - **Baseline:** `python -m evaluation.run_benchmarks --mode baseline --output Sarah_Evaluation_Results/baseline_results.json`.
 - **Live benchmark:** `python -m evaluation.run_benchmarks --mode live --input-price 0.30 --output-price 2.50 --output Sarah_Evaluation_Results/live_results.json`.
 - **Configuration:** provider Gemini; reported model `gemini-3.5-flash-lite`; temperature 0.2 by default; max output tokens 1024; max retries 1; validation retries 1; `.env` and API keys excluded from archived results.
 - **Archived evidence:** `baseline_results.json`, `live_results.json`, `feedback_results.json`, `integrated_app_results.json`, `automated_test_results.txt`, `model_configuration.json`, `evaluation_summary.md` (seven-file ZIP supplied by teammate).
-- **Not yet verified:** Ethics adaptive quiz fixes, independent review against the complete original lecture PDFs, source PDF hashes, and timed human-preparation experiments. The synthetic quality scores were reviewed by SA with AI assistance and do not represent independent validation of the full application.
+- **Not yet independently verified by Role 7:** A repeat of the full integrated workflow on updated `main`, complete source-grounding checks against both original PDFs, and repeated controlled timing trials. The Ethics post-fix success was reported separately by the PR reviewer. The synthetic quality scores were reviewed by SA with AI assistance and do not represent independent validation of the full application.
