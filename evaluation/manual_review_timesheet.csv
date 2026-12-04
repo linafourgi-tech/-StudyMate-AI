@@ -1,0 +1,7 @@
+question_id,question_type,question (first 80 chars),review_start_time,review_end_time,review_seconds (stopwatch),verdict (correct / needs edit / reject),edit_seconds (if any),notes
+q1,short,"Who is the instructor responsible for the lecture on project management, risk ma",review_start_time,review_end_time,47.04,correct,0,"Factually correct, but low educational value (instructor's name)."
+q2,short,"What term defines the boundaries of a project, specifying what will be delivered",review_start_time,review_end_time,50.01,correct,0,
+q3,mcq,Which specific tool or methodology is noted as being used by software engineers ,review_start_time,review_end_time,37.25,correct,0,
+q4,mcq,"According to the PMP exam structure, how many total questions are included in th",review_start_time,review_end_time,19.4,correct,0,
+q5,mcq,What is the maximum support amount for the TÜBİTAK 2209-A University Students Re,review_start_time,review_end_time,18.77,correct,0,
+TOTAL,,,,,172.47,,0,manual total = sum of review + edit seconds
