@@ -76,6 +76,57 @@ def make_pdf(
 HEADER = "CS201 Data Structures, Fall 2026"
 
 
+def test_powerpoint_outline_does_not_split_45_slides_into_45_topics():
+    subjects = ["Processor Design", "Memory Hierarchy", "Input and Output"]
+    pages = [[("h", "Computer Architecture"), ("p", "The course introduces three subjects.")]]
+    outline = [[1, "Covers", 1]]
+    for number in range(2, 46):
+        subject = subjects[(number - 2) // 15]
+        part = (number - 2) % 15 + 1
+        pages.append([("p", f"{subject} ({part}/15)"),
+                      ("p", f"This lecture explains the material and provides worked example number {number}.")])
+        outline.append([1, f"Slide {number}:", number])
+    data = make_pdf(pages, toc=outline, title="PowerPoint Presentation")
+    pdf = extract_pdf(data, "lecture45.pdf")
+    chunks = chunk_pdf(pdf)
+    assert pdf.title == "Computer Architecture"
+    assert list(dict.fromkeys(c.topic for c in chunks)) == ["Computer Architecture", *subjects]
+    assert {c.page for c in chunks} == set(range(1, 46))
+    assert all(c.topic == subjects[(c.page - 2) // 15] for c in chunks if c.page > 1)
+
+
+def test_powerpoint_metadata_and_navigation_keep_meaningful_titles():
+    pages = [[("h", "Set Covers"), ("p", "The family of sets covers all elements.")],
+             [("h", "Slide Rules"), ("p", "Slide rules use logarithmic scales.")]]
+    data = make_pdf(pages, title="Microsoft PowerPoint - Set Systems.pptx",
+                    toc=[[1, "Slide 1: Set Covers", 1], [1, "Slide 2 - Slide Rules", 2]])
+    pdf = extract_pdf(data, "x.pdf")
+    assert pdf.title == "Set Systems"
+    assert pdf.bookmarks == {1: ("Set Covers",), 2: ("Slide Rules",)}
+    assert [chunk.topic for chunk in chunk_pdf(pdf)] == ["Set Covers", "Slide Rules"]
+
+
+def test_fraction_in_standalone_topic_is_kept():
+    pdf = extract_pdf(make_pdf([[("h", "Probability (1/2)"), ("p", "A fair coin has two possible outcomes.")]]))
+    assert [c.topic for c in chunk_pdf(pdf)] == ["Probability (1/2)"]
+
+
+def test_generic_export_filename_uses_the_cover_bookmark_with_plain_text():
+    pdf = extract_pdf(make_pdf([[("p", "This introduction provides an overview of the lecture.")]],
+                               title="Microsoft PowerPoint - Presentation1.pptx", toc=[[1, "Cache Design", 1]]))
+    assert pdf.title == "Cache Design"
+
+
+def test_navigation_only_page_has_no_evidence_and_later_covers_heading_is_preserved():
+    pdf = extract_pdf(make_pdf([
+        [("h", "Covers"), ("h", "Set Theory"), ("p", "This lecture introduces operations on sets.")],
+        [("h", "Slide 2")],
+        [("h", "Covers"), ("p", "The union of the family contains every element.")],
+    ], title="PowerPoint Presentation", toc=[[1, "Covers", 1], [1, "Covers", 3]]))
+    assert pdf.title == "Set Theory" and pdf.text_pages == 2
+    assert [(c.page, c.topic) for c in chunk_pdf(pdf)] == [(1, "Set Theory"), (3, "Covers")]
+
+
 @pytest.fixture
 def slides() -> bytes:
     return make_pdf(

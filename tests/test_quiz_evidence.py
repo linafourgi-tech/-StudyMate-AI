@@ -17,6 +17,13 @@ from tests.test_llm_service import make_completion, make_service
 from tests.test_quiz_generator import CHUNKS, PLAN, TYPE_DISTRIBUTION, _context, _question, _quiz
 
 
+def _quiz_service(questions):
+    """Repeat the same model output so a retry must pass every original evidence check."""
+    reply = make_completion(json.dumps({"questions": questions}))
+    service, _, _ = make_service([reply, reply], validation_retries=1)
+    return service
+
+
 def _questions():
     return [_question("q1", "Stacks", "mcq"), _question("q2", "Stacks", "short"),
             _question("q3", "Queues", "mcq"), _question("q4", "Queues", "short")]
@@ -363,7 +370,7 @@ def test_generator_accepts_lightly_altered_quotes_by_recovering_cited_text():
     for question in questions:
         question["question_evidence"] = question["question_evidence"].upper() + " [" + question["cited_chunks"][0] + "]"
         question["answer_evidence"] = question["answer_evidence"].replace(",", "") + " … (paraphrased)"
-    service, _, _ = make_service([make_completion(json.dumps({"questions": questions}))])
+    service = _quiz_service(questions)
 
     result = generate_quiz(PLAN, CHUNKS, service=service)
 
@@ -376,7 +383,7 @@ def test_generator_still_rejects_answers_the_cited_chunk_does_not_support():
     questions = _questions()
     questions[0]["correct_answer"] = "FIFO"
     questions[0]["answer_evidence"] = "A stack follows FIFO."
-    service, _, _ = make_service([make_completion(json.dumps({"questions": questions}))])
+    service = _quiz_service(questions)
 
     with pytest.raises(QuizValidationError) as caught:
         generate_quiz(PLAN, CHUNKS, service=service)
@@ -764,7 +771,7 @@ def test_review_lifo_evidence_accepts_its_own_expansion_and_rejects_fifo(answer,
         "question": "Which order does a stack use? [p1-c1]", "options": [], "correct_answer": answer,
         "cited_chunks": ["p1-c1"], "question_evidence": STACK_LIFO, "answer_evidence": STACK_LIFO,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
 
     if accepted:
         assert generate_quiz(plan, [chunk], service=service, short_answer_count=1).questions
@@ -951,7 +958,7 @@ def test_elided_state_names_cannot_change_the_correct_quiz_answer(healthy, disco
         "options": [healthy, wrong_answer, "DISABLED", "UNAVAILABLE"], "correct_answer": wrong_answer,
         "cited_chunks": ["p1-c1"], "question_evidence": bad_quote, "answer_evidence": bad_quote,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
 
     with pytest.raises(QuizValidationError) as caught:
         generate_quiz(_link_plan(), [chunk], service=service, short_answer_count=0)
@@ -987,7 +994,7 @@ def test_elision_between_parallel_fields_in_flattened_records():
         "correct_answer": "Red House and Green House", "cited_chunks": ["p1-c1", "p2-c1"],
         "question_evidence": excerpt, "answer_evidence": excerpt,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
     quiz = generate_quiz(plan, chunks, service=service, short_answer_count=1)
     assert quiz.questions[0].answer_evidence == excerpt
 
@@ -1024,7 +1031,7 @@ def test_review2_ellipsis_cannot_reverse_an_answer_across_a_filtered_chunk():
         "correct_answer": "Idle until the next request", "cited_chunks": ["p1-c1", "p1-c3"],
         "question_evidence": evidence, "answer_evidence": evidence,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
 
     with pytest.raises(QuizValidationError) as caught:
         generate_quiz(_link_plan(), [first, third], service=service, short_answer_count=1)
@@ -1042,7 +1049,7 @@ def test_review2_ellipsis_across_a_gap_between_whole_sentences_is_accepted():
         "correct_answer": "A healthy link is active; a disconnected link is idle until the next request",
         "cited_chunks": ["p1-c1", "p1-c3"], "question_evidence": evidence, "answer_evidence": evidence,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
 
     result = generate_quiz(_link_plan(), [first, third], service=service, short_answer_count=1)
 
@@ -1077,7 +1084,7 @@ def test_review2_quoted_string_literal_is_rejected_through_generate_quiz():
     plan, context, question = _python_literal_quiz("'42'", ["42", "None", "True", "[]"])
     chunk = LectureChunk(chunk_id="p1-c1", text="In Python, '42' is a string literal.", page=1, topic="T",
                          source="lecture.pdf")
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
 
     with pytest.raises(QuizValidationError) as caught:
         generate_quiz(plan, [chunk], service=service, short_answer_count=0)
@@ -1123,7 +1130,7 @@ def test_audit_recovery_cannot_swap_the_subject_of_a_rejected_ellipsis():
         "correct_answer": "Idle until the next request", "cited_chunks": ["p1-c1"],
         "question_evidence": evidence, "answer_evidence": evidence,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
 
     with pytest.raises(QuizValidationError) as caught:
         generate_quiz(_link_plan(), [chunk], service=service, short_answer_count=1)
@@ -1140,7 +1147,7 @@ def _generate_single(chunk_text, question, answer, evidence, topic="Links"):
         "question": f"{question} [p1-c1]", "options": [], "correct_answer": answer,
         "cited_chunks": ["p1-c1"], "question_evidence": evidence, "answer_evidence": evidence,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [payload]}))])
+    service = _quiz_service([payload])
     return generate_quiz(plan, [chunk], service=service, short_answer_count=1)
 
 
@@ -1245,7 +1252,7 @@ def test_sql_quote_mismatch_is_rejected_even_without_a_language_hint(literal, co
         "options": [column, "SELECT age FROM students", "SELECT grade FROM students", "SELECT id FROM students"],
         "correct_answer": literal, "cited_chunks": ["p1-c1"], "question_evidence": source, "answer_evidence": source,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
     with pytest.raises(QuizValidationError) as caught:
         generate_quiz(plan, [chunk], service=service, short_answer_count=0)
     assert "answer_not_option" in {issue.code for issue in caught.value.issues}
@@ -1265,7 +1272,7 @@ def test_valid_quoted_sql_option_is_graded_separately_from_the_column():
         "options": [column, literal, "SELECT age FROM students", "SELECT grade FROM students"],
         "correct_answer": literal, "cited_chunks": ["p1-c1"], "question_evidence": source, "answer_evidence": source,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
     result = generate_quiz(plan, [chunk], service=service, short_answer_count=0)
     generated, = result.questions
     assert generated.correct_answer == literal
@@ -1321,7 +1328,7 @@ def test_sql_column_option_is_rejected_when_lecture_supports_the_literal(provide
         "options": [column, literal, "SELECT age FROM students", "SELECT grade FROM students"],
         "correct_answer": column, "cited_chunks": ["p1-c1"], "question_evidence": source, "answer_evidence": evidence,
     }
-    service, _, _ = make_service([make_completion(json.dumps({"questions": [question]}))])
+    service = _quiz_service([question])
     with pytest.raises(QuizValidationError) as caught:
         generate_quiz(plan, [chunk], service=service, short_answer_count=0)
     assert "answer_unsupported" in {issue.code for issue in caught.value.issues}

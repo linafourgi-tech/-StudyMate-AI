@@ -5,11 +5,15 @@ from __future__ import annotations
 import json
 from collections import Counter
 
+import pytest
+
+from src.answer_evaluator import evaluate_quiz
 from src.personalization import Difficulty, QuizPlan
 from src.prompts import prepare_grounded_request
 from src.quiz_generator import generate_quiz, make_quiz_schema, question_sources
-from src.question_validator import validate_quiz
+from src.question_validator import QuizValidationError, validate_quiz
 from src.schemas import LectureChunk
+from tests.test_gemini_backend import make_gemini_service, ok_body
 from tests.test_llm_service import make_completion, make_service
 
 
@@ -113,6 +117,67 @@ def test_valid_mixed_quiz_passes_type_distribution_and_evidence_checks():
         ("Queues", "mcq"): 1,
         ("Queues", "short"): 1,
     })
+
+
+@pytest.mark.parametrize("corrected", [True, False])
+def test_quiz_rechecks_evidence_before_returning_a_replacement(corrected):
+    valid = _quiz().model_dump()
+    invalid = _quiz().model_dump()
+    question = invalid["questions"][0]
+    question["correct_answer"] = question["options"][0] = "Magnetic compass"
+    question["answer_evidence"] = "A magnetic compass supplies the missing direction."
+    replies = [invalid, valid if corrected else invalid]
+    service, client, _ = make_service([make_completion(json.dumps(q)) for q in replies],
+                                      validation_retries=1)
+    if corrected:
+        result = generate_quiz(PLAN, CHUNKS, service=service)
+        assert result.questions[0].correct_answer == "LIFO"
+        assert not validate_quiz(result.quiz, PLAN, result.context)
+    else:
+        with pytest.raises(QuizValidationError) as caught:
+            generate_quiz(PLAN, CHUNKS, service=service)
+        assert "answer_evidence_not_cited" in {issue.code for issue in caught.value.issues}
+    requests = client.chat.completions.create.call_args_list
+    assert len(requests) == 2
+    first, second = [call.kwargs["messages"] for call in requests]
+    assert first[1] == second[1]  # same plan and exact lecture passages
+    assert "answer_evidence_not_cited" in second[0]["content"]
+    assert "magnetic compass" not in second[0]["content"].lower()
+
+
+def test_gemini_corrects_quiz_and_short_grade_before_scoring():
+    valid = _quiz().model_dump()
+    for q in valid["questions"]:
+        q["cited_chunks"] = [f"[{q['cited_chunks'][0]}]"]
+    invalid = _quiz().model_dump()
+    invalid["questions"][0]["cited_chunks"] = ["missing"]
+    grade = {"question_id": "q2", "score": 0.5, "feedback": "Partly correct.", "cited_chunks": ["[stack-p1]"]}
+    other_grade = {"question_id": "q4", "score": 1, "feedback": "Correct.", "cited_chunks": ["queue-p2"]}
+    replies = [
+        invalid, valid,
+        {"grades": [grade, {**other_grade, "question_id": "wrong-id"}]},
+        {"grades": [grade, other_grade]},
+    ]
+    service, transport, _ = make_gemini_service([(200, ok_body(json.dumps(row))) for row in replies])
+    quiz = generate_quiz(PLAN, CHUNKS, service=service)
+    assert question_sources(quiz.questions[0], CHUNKS, quiz.context) == [CHUNKS[0]]
+    answers = {q.question_id: q.correct_answer for q in quiz.questions}
+    answers["q2"] = "Last added"
+    outcome = evaluate_quiz(quiz.questions, answers, CHUNKS, service=service)
+    assert [r["score"] for r in outcome["results"]] == [1, 0.5, 1, 1]
+    assert outcome["results"][1]["cited_chunks"] == ["stack-p1"]
+    assert len(transport.requests) == 4
+
+
+def test_schema_and_evidence_failures_share_one_retry_budget():
+    invalid = _quiz().model_dump()
+    invalid["questions"][0]["cited_chunks"] = ["[made-up]"]
+    service, client, _ = make_service([make_completion("not json"), make_completion(json.dumps(invalid))],
+                                      validation_retries=1)
+    with pytest.raises(QuizValidationError) as caught:
+        generate_quiz(PLAN, CHUNKS, service=service)
+    assert "unknown_citations" in {issue.code for issue in caught.value.issues}
+    assert client.chat.completions.create.call_count == 2
 
 
 def test_accepts_supported_paraphrased_question_with_no_shared_content_words():

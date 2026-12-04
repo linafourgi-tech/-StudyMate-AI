@@ -12,7 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from .grounding import validate_citations
+from .grounding import GroundedOutputError, prompt_citation_id, validate_citations
 from .llm_service import LLMNotInMaterialError, LLMService, get_llm_service
 from .prompts import chunks_for_topics, prepare_grounded_request
 from .schemas import LectureChunk
@@ -27,6 +27,13 @@ class ShortAnswerGrade(BaseModel):
 
 class ShortAnswerGrades(BaseModel):
     grades: list[ShortAnswerGrade] = Field(min_length=1)
+
+
+class GradeValidationError(GroundedOutputError):
+    retry_hint = (
+        "Return one grade for each answered question ID. Copy citation IDs exactly from the supplied "
+        "passages. Each partial or incorrect grade needs a citation that supports its feedback."
+    )
 
 
 def _get(item: Any, key: str, default: Any = None) -> Any:
@@ -135,18 +142,18 @@ def _original_citations(cited_ids: Sequence[str], context: Any, feedback: str, s
     """Validate model citations and return original, unsanitised chunk IDs."""
     report = validate_citations(feedback, context)
     if report.unknown or (report.cited and not report.all_valid):
-        raise ValueError("Grader feedback must cite only chunks sent in the prompt")
+        raise GradeValidationError("Grader feedback must cite only chunks sent in the prompt")
     prompt_to_original = context.prompt_ids
     original_to_original = {original: original for original in prompt_to_original.values()}
     mapped: list[str] = list(report.valid)
     for cited in cited_ids:
-        original = prompt_to_original.get(cited) or original_to_original.get(cited)
+        original = original_to_original.get(cited) or prompt_to_original.get(prompt_citation_id(cited, context))
         if original is None:
-            raise ValueError("Grader cited a chunk not sent in the prompt")
+            raise GradeValidationError("Grader cited a chunk not sent in the prompt")
         if original not in mapped:
             mapped.append(original)
     if score < 1.0 and not mapped:
-        raise ValueError("A partial or incorrect grade must include at least one valid citation")
+        raise GradeValidationError("A partial or incorrect grade must include at least one valid citation")
     return mapped
 
 
@@ -192,22 +199,26 @@ def evaluate_short_answers(
     prepared = prepare_grounded_request(
         task, relevant_chunks, json.dumps({"answers": payload}), response_format="json",
         temperature=0, max_output_tokens=tokens, on_overflow="error")
+
+    def check_grades(batch: ShortAnswerGrades) -> None:
+        if len(batch.grades) != len(active_ids) or {g.question_id for g in batch.grades} != set(active_ids):
+            raise GradeValidationError("Grader must return exactly one result for every answered question_id")
+        for grade in batch.grades:
+            grade.cited_chunks = _original_citations(grade.cited_chunks, prepared.context, grade.feedback, grade.score)
+
     try:
-        grader = (service or get_llm_service()).generate_structured(prepared.request, ShortAnswerGrades)
+        grader = (service or get_llm_service()).generate_structured(
+            prepared.request, ShortAnswerGrades, validate_output=check_grades,
+        )
     except LLMNotInMaterialError:
         return {"results": [results[qid] for qid in ids if qid in results], "ungraded": active_ids}
-    grades = list(grader.grades)
-    grade_by_id = {grade.question_id: grade for grade in grades}
-    if set(grade_by_id) != set(active_ids) or len(grades) != len(active_ids):
-        raise ValueError("Grader must return exactly one result for every answered question_id")
-    for qid in active_ids:
-        grade = grade_by_id[qid]
-        citations = _original_citations(grade.cited_chunks, prepared.context, grade.feedback, grade.score)
+    for grade in grader.grades:
+        qid = grade.question_id
         q = by_id[qid]
         results[qid] = {"question_id": qid, "topic": str(_get(q, "topic")),
                         "difficulty": str(_get(q, "difficulty")), "score": grade.score,
                         "question_type": str(_get(q, "question_type", "short")),
-                        "feedback": grade.feedback, "cited_chunks": citations}
+                        "feedback": grade.feedback, "cited_chunks": grade.cited_chunks}
     return {"results": [results[qid] for qid in ids if qid in results], "ungraded": []}
 
 

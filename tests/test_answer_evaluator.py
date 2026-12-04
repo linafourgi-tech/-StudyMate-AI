@@ -65,6 +65,31 @@ class TestMCQGrading:
             grade_mcq_quiz([MCQ, dict(MCQ)], {"q1": "A"})
 
 class TestShortAnswerGrading:
+    def test_known_bracketed_id_in_grader_list_is_resolved_without_retry(self):
+        reply = {"grades": [{"question_id": "q2", "score": 0.5, "feedback": "Partly correct.",
+                             "cited_chunks": ["[chunk_1]"]}]}
+        service, client, _ = make_service([make_completion(json.dumps(reply))])
+        result = evaluate_short_answers([SHORT], {"q2": "Last first"}, CHUNKS, service=service)
+        assert result["results"][0]["cited_chunks"] == ["chunk 1"]
+        assert client.chat.completions.create.call_count == 1
+
+    @pytest.mark.parametrize("corrected", [True, False])
+    def test_partial_grade_requires_valid_citations_even_after_retry(self, corrected):
+        grade = {"question_id": "q2", "score": 0.5, "feedback": "Partly correct.", "cited_chunks": []}
+        second = {**grade, "cited_chunks": ["chunk_1" if corrected else "missing"]}
+        service, client, _ = make_service(
+            [make_completion(json.dumps({"grades": [row]})) for row in (grade, second)],
+            validation_retries=1,
+        )
+        if corrected:
+            outcome = evaluate_quiz([MCQ, SHORT], {"q1": "A", "q2": "Last first"}, CHUNKS, service=service)
+            assert [r["score"] for r in outcome["results"]] == [1, 0.5]
+            assert outcome["results"][1]["cited_chunks"] == ["chunk 1"]
+        else:
+            with pytest.raises(ValueError, match="not sent"):
+                evaluate_quiz([MCQ, SHORT], {"q1": "A", "q2": "Last first"}, CHUNKS, service=service)
+        assert client.chat.completions.create.call_count == 2
+
     def test_blank_answers_are_scored_locally_and_all_blank_means_no_call(self):
         service, client, _ = make_service([])
         results = evaluate_short_answers([SHORT], {"q2": "  "}, CHUNKS, service=service)
@@ -108,7 +133,7 @@ class TestShortAnswerGrading:
         assert result["results"][0]["cited_chunks"] == ["chunk 1"]
     def test_unknown_text_citation_rejected(self):
         reply = json.dumps({"grades": [{"question_id": "q2", "score": 0.5, "feedback": "See [missing]", "cited_chunks": ["chunk_1"]}]})
-        service, _, _ = make_service([make_completion(reply)])
+        service, _, _ = make_service([make_completion(reply)] * 2)
         with pytest.raises(ValueError, match="only chunks sent"):
             evaluate_short_answers([SHORT], {"q2": "answer"}, CHUNKS, service=service)
     def test_only_relevant_topics_are_in_prompt_and_tokens_scale_with_quiz(self):

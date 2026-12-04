@@ -13,6 +13,7 @@ from src.llm_service import (
 )
 from src.prompts import LectureContextOverflowError
 from src.question_validator import QuizValidationError
+from src.quiz_generator import AdaptiveQuizNotInMaterialError
 from src.schemas import LectureChunk
 from ui.lecture import LectureInputError
 
@@ -45,8 +46,8 @@ def evidence(chunks: Sequence[LectureChunk], label: str = "Source passage") -> N
     with st.expander(f"{label} · p. {pages}", icon=":material/menu_book:"):
         for chunk in chunks:
             st.html(
-                f'<p class="sm-small">{escape(chunk.source or "Lecture")} · Page {chunk.page} '
-                f'· {escape(chunk.chunk_id)}</p><p class="sm-passage">{escape(chunk.text)}</p>'
+                f'<p class="sm-small">{escape(chunk.source or "Lecture")} · Page {chunk.page}</p>'
+                f'<p class="sm-passage">{escape(chunk.text)}</p>'
             )
 
 
@@ -69,6 +70,9 @@ def diagnostic(exc: Exception) -> str:
         return "The provider timed out. Retry this step when the connection is ready."
     if isinstance(exc, LLMTransientError):
         return "The provider is temporarily unavailable. Check your connection and retry."
+    if isinstance(exc, AdaptiveQuizNotInMaterialError):
+        return ("The model could not support every question in this adaptive quiz with the selected passages. "
+                "Review the source passages or try again. Your previous scores are available in Progress.")
     if isinstance(exc, LLMNotInMaterialError):
         return "The selected passages do not cover this request. Try a lecture with more detail."
     if isinstance(exc, LectureContextOverflowError):

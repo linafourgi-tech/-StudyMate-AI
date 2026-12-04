@@ -31,7 +31,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Lock
 
@@ -45,6 +45,7 @@ __all__ = [
     "extract_pdf",
     "is_heading",
     "is_topic_metadata",
+    "numbered_heading",
 ]
 
 # MuPDF documents are not thread-safe, and Streamlit runs sessions in threads.
@@ -57,6 +58,7 @@ _PAGE_NUMBER = re.compile(
     r"^(?:page\s*)?[-–—]?\s*\d{1,4}\s*[-–—]?(?:\s*(?:/|of)\s*\d{1,4})?$", re.IGNORECASE
 )
 _BULLET = re.compile(r"^(?:[•●◦▪▫■□‣·–—*-]\s|\(?\d{1,2}[.)]\s|\(?[a-zA-Z][.)]\s)")
+_ENUMERATOR = re.compile(r"(?:\(\d{1,3}\)|\d{1,3}[.)])")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -97,7 +99,7 @@ class Page:
 @dataclass(frozen=True)
 class ProcessedPDF:
     filename: str
-    title: str  # PDF metadata title, else the file name without extension
+    title: str  # Display title from meaningful metadata, the cover or the file name.
     page_count: int
     pages: tuple[Page, ...]  # every page, including ones without text
     bookmarks: dict[int, tuple[str, ...]]  # page number -> outline labels
@@ -120,7 +122,7 @@ def _clean_text(text: str) -> str:
     return " ".join(text.split())
 
 
-def _join_lines(lines: list[str]) -> str:
+def _join_lines(lines: list[str] | tuple[str, ...]) -> str:
     """Join the lines of one paragraph, repairing words hyphenated at line ends."""
     out = ""
     for line in lines:
@@ -189,7 +191,15 @@ def _read_lines(page: pymupdf.Page, sort: bool) -> list[_Line]:
 
 
 # Names that PowerPoint / LibreOffice give to slides that have no title: not real topics.
-_PLACEHOLDER_LABEL = re.compile(r"^\s*(?:slide|page|folie|diapositiva|slayt|sayfa)\s*\d*\s*$|^\s*untitled\b.*$", re.I)
+_PAGE_WORD = r"(?:slide|page|folie|diapositiva|slayt|sayfa)"
+_SLIDE_NUMBER = re.compile(_PAGE_WORD + r"\s*\d+(?:\s*(?:/|of)\s*\d+)?\s*[:.\-]?", re.I)
+_PLACEHOLDER_LABEL = re.compile(
+    _SLIDE_NUMBER.pattern + "|" + _PAGE_WORD + r"|untitled\b.*|(?:microsoft\s+)?powerpoint presentation", re.I,
+)
+_COVER_LABEL = re.compile(r"covers?|cover slide|title slide", re.I)
+_SLIDE_PREFIX = re.compile(r"^slide\s+\d+\s*[:\u2013\u2014-]\s*", re.I)
+_EXPORT_PREFIX = re.compile(r"^(?:microsoft\s+)?powerpoint\s*[-\u2013\u2014:]\s*", re.I)
+_GENERIC_EXPORT_NAME = re.compile(r"(?:presentation|lec(?:ture)?|slides?)\s*\d*", re.I)
 _BARE_NUMBER = re.compile(r"(?:page\s+)?\d{1,4}(?:\s*/\s*\d{1,4})?", re.IGNORECASE)
 
 
@@ -232,6 +242,32 @@ def _label_key(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
+def numbered_heading(text: str) -> tuple[str, str] | None:
+    """Split a numbered label from any body after its colon, retaining the source wording."""
+    marker = _ENUMERATOR.match(text)
+    if not marker:
+        return None
+    label, _, rest = text[marker.end():].strip().partition(":")
+    if (not label or not label[0].isalpha() or len(label) > 80 or len(label.split()) > 12
+            or re.search(r"[.!?;]\s|[.,;!]$", label) or is_topic_metadata(label)):
+        return None
+    return label.strip(), rest.strip()
+
+
+def _soft_wrap(previous: _Line, line: _Line) -> bool:
+    """A nearby line continuing unfinished prose, even across text boxes or font weights."""
+    return (
+        abs(line.size - previous.size) <= 0.5
+        and line.y0 >= previous.y0 + 0.5 * previous.size
+        and line.y0 - previous.y1 <= 0.75 * previous.size
+        and abs(line.x0 - previous.x0) <= 2 * previous.size
+        and previous.x0 < line.x1 and line.x0 < previous.x1
+        and not previous.text.endswith((".", "!", "?", ":", ";"))
+        and not _BULLET.match(line.text)
+        and (line.text[:1].islower() or previous.text.endswith((",", "-")) and line.text[:1].isalpha())
+    )
+
+
 def _group_lines(lines: list[_Line], standalone: frozenset[str] = frozenset()) -> list[Block]:
     """Group lines into blocks: a new block starts when the style, the layout
     block or the vertical spacing changes, or when a bullet begins.
@@ -262,7 +298,15 @@ def _group_lines(lines: list[_Line], standalone: frozenset[str] = frozenset()) -
         group.clear()
 
     for line in lines:
-        if _label_key(line.text) in standalone:
+        # A slide number prefix can be drawn as a separate glyph next to its title.
+        if len(group) == 1 and _ENUMERATOR.fullmatch(group[0].text):
+            marker = group[0]
+            if (abs(marker.y0 - line.y0) <= 0.3 * line.size
+                    and -1 <= line.x0 - marker.x1 <= 2 * line.size and line.text[:1].isalpha()):
+                group.clear()
+                line = replace(line, text=f"{marker.text} {line.text}", x0=marker.x0)
+        numbered = numbered_heading(line.text) if standalone else None
+        if _label_key(line.text) in standalone or (numbered and not numbered[1] and _label_key(numbered[0]) in standalone):
             flush()
             group.append(line)
             flush()
@@ -276,7 +320,7 @@ def _group_lines(lines: list[_Line], standalone: frozenset[str] = frozenset()) -
                 or line.y0 - prev.y1 > 0.6 * prev.size
                 or bool(_BULLET.match(line.text))
             )
-            if new_block:
+            if new_block and not _soft_wrap(prev, line):
                 flush()
         group.append(line)
     flush()
@@ -410,9 +454,15 @@ def is_heading(block: Block, body_size: float) -> bool:
 
     A heading is short, does not end like a sentence (full stop, comma, semicolon),
     contains letters, is not a date, term, person or contact line,
-    and is either clearly larger than the body text or bold.
+    and is either clearly larger than the body text or bold. A compact numbered
+    label followed by a colon can introduce the body in the same text box.
     """
     text = block.text.strip()
+    numbered = numbered_heading(text)
+    if numbered:
+        text, _ = numbered
+        if ":" in block.text:
+            return True
     if block.lines > 3 or not text or len(text) > 100 or len(text.split()) > 14:
         return False
     if not any(ch.isalpha() for ch in text) or is_topic_metadata(text):
@@ -424,6 +474,26 @@ def is_heading(block: Block, body_size: float) -> bool:
     if block.size >= body_size * 1.15:
         return True
     return block.bold and block.lines == 1 and len(text) <= 70 and block.size >= body_size * 0.98
+
+
+def _document_title(metadata: str, filename: str, cover: Page, body_size: float, cover_labels: list[str]) -> str:
+    fallback = _clean_text(Path(filename).stem.replace("_", " "))
+    if not metadata and not _PLACEHOLDER_LABEL.fullmatch(fallback):
+        return fallback or "Lecture"
+    title = _EXPORT_PREFIX.sub("", metadata)
+    exported = title != metadata
+    if exported:
+        title = re.sub(r"\.pptx?$", "", Path(title.replace("\\", "/")).name, flags=re.I).replace("_", " ")
+    if title and not is_topic_metadata(title) and not (exported and _GENERIC_EXPORT_NAME.fullmatch(title)):
+        return title
+    headings = [b for b in cover.blocks if is_heading(b, body_size)]
+    if headings:
+        title = max(headings, key=lambda b: (b.size, -b.y0)).text
+        numbered = numbered_heading(title)
+        return strip_dates(numbered[0] if numbered else title)
+    if cover_labels:
+        return strip_dates(cover_labels[0])
+    return fallback if fallback and not is_topic_metadata(fallback) else "Lecture"
 
 
 # --------------------------------------------------------------------------- #
@@ -470,15 +540,18 @@ def extract_pdf(
             page_count = len(document)
             metadata_title = _clean_text((document.metadata or {}).get("title") or "")
             for _level, label, page_number in document.get_toc():
-                label = _clean_text(label)
-                prefix, separator, title = label.partition(":")
-                if separator and prefix.casefold() == f"slide {page_number}":
-                    label = title.strip()
+                label = _SLIDE_PREFIX.sub("", _clean_text(label))
+                if page_number == 1 and _COVER_LABEL.fullmatch(label):
+                    continue
                 if page_number > 0 and label and not is_topic_metadata(label):
                     bookmarks.setdefault(page_number, []).append(label)
             for number, page in enumerate(document, start=1):
                 standalone = frozenset(_label_key(label) for label in bookmarks.get(number, ()))
                 lines = _drop_number_rows(_read_lines(page, sort_blocks), page.rect.height)
+                # An image-only slide can still contain an automatic label. It
+                # cannot supply quiz evidence. A later heading "Covers" can.
+                lines = [line for line in lines if not _SLIDE_NUMBER.fullmatch(line.text)
+                         and not (number == 1 and _COVER_LABEL.fullmatch(line.text))]
                 blocks = _group_lines(lines, standalone)
                 raw_pages.append((number, page.rect.height, blocks))
                 if on_page is not None:
@@ -501,14 +574,15 @@ def extract_pdf(
             "No selectable lecture text was found. For scanned slides, run text recognition "
             "(OCR) and upload the searchable PDF.",
         )
-    title = metadata_title or _clean_text(Path(filename).stem.replace("_", " ")) or "Lecture"
+    body_size = _body_size([(p.height, list(p.blocks)) for p in pages])
+    title = _document_title(metadata_title, filename, pages[0], body_size, bookmarks.get(1, []))
     return ProcessedPDF(
         filename=filename,
         title=title,
         page_count=page_count,
         pages=pages,
         bookmarks={n: tuple(labels) for n, labels in bookmarks.items()},
-        body_size=_body_size([(p.height, list(p.blocks)) for p in pages]),
+        body_size=body_size,
         removed_boilerplate=removed,
         sha256=hashlib.sha256(data).hexdigest(),
     )

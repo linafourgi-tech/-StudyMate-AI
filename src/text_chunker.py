@@ -38,11 +38,14 @@ from __future__ import annotations
 
 import re
 import textwrap
+from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from .pdf_processor import Block, Page, ProcessedPDF, extract_pdf, is_heading, is_topic_metadata, strip_dates
+from .pdf_processor import (
+    Block, Page, ProcessedPDF, _join_lines, extract_pdf, is_heading, is_topic_metadata, numbered_heading, strip_dates,
+)
 from .schemas import LectureChunk
 
 __all__ = ["chunk_lecture", "chunk_pdf", "split_passages"]
@@ -50,6 +53,7 @@ __all__ = ["chunk_lecture", "chunk_pdf", "split_passages"]
 MAX_TOPIC_CHARS = 90
 DEFAULT_MAX_CHARS = 1100  # the passage size the app was already built around
 _CONTINUED = re.compile(r"\s*[\(\[]?\s*(?:cont(?:inued|'d|\.)?)\s*[\)\]]?\s*$", re.IGNORECASE)
+_PART_TITLE = re.compile(r"(.+?)\s+\((\d+)\s*(?:/|of)\s*(\d+)\)$", re.I)
 _LEADING_GLYPH = re.compile(r"^[+\u2022\u25cf\u25aa\u25a0*\u00b7\u2013\u2014-]+\s*")  # "+ Chapter 10", "* Heading"
 _LABEL_NUMBER = re.compile(r"\d+(?:[.\-]\d+)*[a-z]?")
 _LABEL_START = re.compile(r"(?:table|figure|fig\.|tablo|şekil)\s+\d", re.I)
@@ -67,6 +71,9 @@ _NUMBERED_MARKER = re.compile(r"(?<!\S)\(?(\d{1,3})[.)](?=\s)")
 def _clean_heading(text: str) -> str:
     """Topic name from heading text: no trailing colon or '(cont.)', bounded length."""
     text = strip_dates(_LEADING_GLYPH.sub("", " ".join(text.split())))
+    numbered = numbered_heading(text)
+    if numbered:
+        text = numbered[0]
     cleaned = _EDITION.sub("", _CONTINUED.sub("", text)).rstrip(":").strip()
     cleaned = cleaned or " ".join(text.split())
     if len(cleaned) > MAX_TOPIC_CHARS:
@@ -215,9 +222,11 @@ def _title_line(block: Block) -> tuple[str, str] | None:
         return None
     if len(lines) == 1:
         return first, ""
-    if len(first) > 0.5 * max(len(line) for line in lines[1:]):
+    numbered = numbered_heading(first)
+    numbered_title = numbered and numbered[0][:1].isupper() and lines[1][:1].isupper()
+    if not numbered_title and len(first) > 0.5 * max(len(line) for line in lines[1:]):
         return None
-    return first, " ".join(lines[1:])
+    return first, _join_lines(lines[1:])
 
 
 def _title_first(blocks: tuple[Block, ...], body_size: float) -> tuple[Block, ...]:
@@ -245,15 +254,30 @@ def _title_first(blocks: tuple[Block, ...], body_size: float) -> tuple[Block, ..
     return blocks[top:end] + blocks[:top] + blocks[end:]
 
 
-def _page_title_mode(pdf: ProcessedPDF) -> bool:
-    """True when no heading is styled but most pages start with a title line."""
-    if pdf.bookmarks or any(
-        is_heading(block, pdf.body_size) for page in pdf.pages for block in page.blocks
-    ):
-        return False
-    pages = [page for page in pdf.pages if page.blocks]
-    titled = sum(1 for page in pages if _title_line(_title_first(page.blocks, pdf.body_size)[0]))
-    return len(pages) >= 2 and titled >= _TITLE_MIN_SHARE * len(pages)
+def _plain_title_pages(pdf: ProcessedPDF) -> set[int]:
+    """Recognize repeated plain slide layouts and individually numbered slide titles."""
+    pages = [page for page in pdf.pages if page.blocks and page.number not in pdf.bookmarks
+             and not any(is_heading(block, pdf.body_size) for block in page.blocks)]
+    titles = set()
+    numbered = set()
+    for page in pages:
+        blocks = _title_first(page.blocks, pdf.body_size)
+        split = _title_line(blocks[0])
+        if not split:
+            continue
+        if split[0][:1].islower() and " " in split[0]:
+            # Lowercase titles occur in slide decks too. They need a visible
+            # break before the next paragraph to distinguish them from prose.
+            if split[1] or len(blocks) < 2 or blocks[1].y0 - blocks[0].y1 < 0.6 * blocks[0].size:
+                continue
+        if numbered_heading(split[0]):
+            # Two consecutive enumerated items are a list. A slide title
+            # introduces body text in the same box or the following one.
+            if not split[1] and (len(blocks) < 2 or _NUMBERED_MARKER.match(blocks[1].text)):
+                continue
+            numbered.add(page.number)
+        titles.add(page.number)
+    return titles if len(pages) >= 2 and len(titles) >= _TITLE_MIN_SHARE * len(pages) else numbered
 
 
 def _author_lines(page: Page) -> set[str]:
@@ -315,7 +339,7 @@ def _page_items(pdf: ProcessedPDF, page: Page, title_mode: bool) -> list[tuple[b
     joined. A page's bookmarked headings take the text below them (see module
     docstring).
     """
-    labels = {_key(label) for label in pdf.bookmarks.get(page.number, ())}
+    labels = {_key(_clean_heading(label)) for label in pdf.bookmarks.get(page.number, ())}
     blocks = _title_first(page.blocks, pdf.body_size)
     marked = [_key(b.text) in labels or _key(_clean_heading(b.text)) in labels for b in blocks]
     headings = [is_heading(b, pdf.body_size) for b in blocks]
@@ -351,12 +375,17 @@ def _page_items(pdf: ProcessedPDF, page: Page, title_mode: bool) -> list[tuple[b
         if topic_level:
             gap = block.y0 - previous.block.y1 if previous is not None else 0.0
             loose = _LABEL_START.match(previous.text) if previous is not None else None
-            if same_style and not marked[index] and gap <= (1.6 if loose else 0.4) * block.size:
+            numbered = numbered_heading(block.text)
+            if same_style and not marked[index] and not numbered and gap <= (1.6 if loose else 0.4) * block.size:
                 previous.text = f"{previous.text} {block.text}"  # the title wrapped into another box
                 previous.block = block
                 continue
-            items.append(_Item(block.text, block, heading=True, bookmark=marked[index]))
-        elif title_mode and index == 0 and (split := _title_line(block)):
+            if numbered and numbered[1]:
+                items.append(_Item(block.text.partition(":")[0] + ":", block, heading=True, bookmark=marked[index]))
+                items.append(_Item(numbered[1], block))
+            else:
+                items.append(_Item(block.text, block, heading=True, bookmark=marked[index]))
+        elif title_mode and not labels and not top and index == 0 and (split := _title_line(block)):
             items.append(_Item(split[0], block, heading=True))
             if split[1]:
                 items.append(_Item(split[1], block))
@@ -411,8 +440,8 @@ def _drop_author(text: str, authors: set[str]) -> str:
 def _sections(
     pdf: ProcessedPDF, pages_per_topic: int
 ) -> Iterator[tuple[Page, str, str | None, list[str]]]:
-    title_mode = _page_title_mode(pdf)
-    structured = title_mode or bool(pdf.bookmarks) or any(
+    title_pages = _plain_title_pages(pdf)
+    structured = bool(title_pages or pdf.bookmarks) or any(
         is_heading(block, pdf.body_size) for page in pdf.pages for block in page.blocks
     )
     topic = _clean_heading(pdf.title)
@@ -425,11 +454,11 @@ def _sections(
             ]
             continue
 
-        items = _page_items(pdf, page, title_mode)
+        items = _page_items(pdf, page, page.number in title_pages)
         authors = _author_lines(page)
         if authors:
             items = [(h, _drop_author(t, authors) if h else t) for h, t in items]
-        labels = {_key(label): label for label in pdf.bookmarks.get(page.number, ())}
+        labels = {_key(_clean_heading(label)): label for label in pdf.bookmarks.get(page.number, ())}
         on_page = {_key(_clean_heading(text)) for is_head, text in items if is_head}
         unmatched = [label for key, label in labels.items() if key not in on_page]
         if unmatched:  # a bookmark with no matching heading text on this page
@@ -443,7 +472,8 @@ def _sections(
                     yield page, topic, heading, paragraphs
                 label = _clean_heading(text)
                 topic = _clean_heading(labels.get(_key(label), label))
-                heading, paragraphs = topic, []
+                heading = text if numbered_heading(text) else topic
+                paragraphs = []
             else:  # body text, or a subtitle right under the heading
                 paragraphs.append(text)
         if paragraphs:
@@ -496,7 +526,20 @@ def chunk_pdf(
                     lecture_id=lecture_id,
                 )
             )
-    return chunks
+    # A counter is a continuation only if another part of the same series exists.
+    # A stand-alone title such as "Probability (1/2)" keeps its fraction.
+    numbered = {}
+    parts = defaultdict(set)
+    for label in dict.fromkeys(chunk.topic for chunk in chunks):
+        match = _PART_TITLE.fullmatch(label)
+        if match:
+            subject, part, total = match.groups()
+            if 1 <= int(part) <= int(total):
+                numbered[label] = (subject, total)
+                parts[subject, total].add(int(part))
+    shared = {label: key[0] for label, key in numbered.items() if len(parts[key]) > 1}
+    return [chunk.model_copy(update={"topic": shared[chunk.topic]}) if chunk.topic in shared else chunk
+            for chunk in chunks]
 
 
 def chunk_lecture(

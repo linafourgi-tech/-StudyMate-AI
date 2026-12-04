@@ -125,11 +125,13 @@ class Practice:
 
 
 def new_practice(lecture: Lecture, profile: StudentProfile, *, service: LLMService | None = None) -> Practice:
-    plan = PersonalizationEngine().plan_next_quiz(
-        profile, available_topics=lecture_topics(lecture.chunks), lecture_id=lecture.lecture_id,
-    )
+    engine = PersonalizationEngine()
+    lecture_profile = engine.for_lecture(profile, lecture.lecture_id)
+    plan = engine.plan_next_quiz(lecture_profile, available_topics=lecture_topics(lecture.chunks))
     passages = select_passages(lecture.chunks, list(plan.topic_allocation))
-    generated = generate_quiz(plan, passages, service=service or get_llm_service())
+    generated = generate_quiz(
+        plan, passages, service=service or get_llm_service(), adaptive=bool(lecture_profile.attempts),
+    )
     return Practice(plan, generated)
 
 

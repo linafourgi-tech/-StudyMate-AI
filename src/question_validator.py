@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .grounding import validate_citations
+from .grounding import GroundedOutputError, validate_citations
 from .schemas import LectureChunk, LectureContext
 
 
@@ -447,7 +447,7 @@ def _sentence_supports_answer(answer: str, sentence: str, given: frozenset[str] 
     return _answer_has_evidence(answer, sentence, 1.0, given)
 
 
-def _sentences(text: str) -> list[str]:
+def evidence_sentences(text: str) -> list[str]:
     """Sentences and slide bullet points of a chunk."""
     return [sentence.strip() for sentence in _SENTENCE_BREAK.split(text) if sentence.strip()]
 
@@ -481,7 +481,7 @@ def _split_spliced_quote(
     attached to a cell the model did not quote.
     """
     text = _strip_citation_tags(evidence, context)
-    pieces = [piece for part in _ELLIPSIS.split(text) for piece in _sentences(part)]
+    pieces = [piece for part in _ELLIPSIS.split(text) for piece in evidence_sentences(part)]
     parts: list[str] = []
     pending = ""
     for piece in pieces:
@@ -624,7 +624,7 @@ def fill_missing_evidence(quiz: Any, context: LectureContext) -> None:
     repaired: list[str] = []
     for question in getattr(quiz, "questions", ()):
         cited = set(getattr(question, "cited_chunks", ()))
-        by_source = [_sentences(source.text) for source in _cited_sources(cited, context)]
+        by_source = [evidence_sentences(source.text) for source in _cited_sources(cited, context)]
         sentences = [sentence for group in by_source for sentence in group]
         if not sentences:
             continue
@@ -730,11 +730,17 @@ class QuizValidationIssue:
     question_id: str | None = None
 
 
-class QuizValidationError(ValueError):
+class QuizValidationError(GroundedOutputError):
     """Raised when a generated quiz fails deterministic quality checks."""
 
     def __init__(self, issues: Sequence[QuizValidationIssue]) -> None:
         self.issues = tuple(issues)
+        codes = ", ".join(dict.fromkeys(issue.code for issue in self.issues))
+        self.retry_hint = (
+            f"Failed checks: {codes}. Generate a complete quiz following the same plan. "
+            "Choose verbatim quotes from the cited passages first, then write questions and answers "
+            "supported by those quotes. Replace a question if its answer cannot be supported."
+        )
         details = "; ".join(issue.message for issue in self.issues)
         super().__init__(f"Generated quiz failed validation: {details}")
 
