@@ -1,0 +1,586 @@
+{
+ "stamp": "20261204T133847Z+20261204T135008Z",
+ "meta": {
+  "timestamp_utc": "20261204T135008Z",
+  "commit": "18f72c31cfaf54ec0825c73a19202ff8e9596172",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "temperature_default": 0.2,
+  "validation_retries": 1,
+  "max_retries": 1,
+  "price_usd_per_million": {
+   "input": 0.3,
+   "output": 2.5
+  },
+  "python": "3.12.10",
+  "runs_per_llm_method": 5,
+  "pause_s": 30.0,
+  "lectures": {
+   "ethics": {
+    "file": "2_Ethical principles and standards used in engineering practices (1).pdf",
+    "sha256": "023e8cc21e0f7ff3133b8885e77f5e1bfd5f8dc7ae7523855e689f77214e81b1",
+    "pages": 20,
+    "chunks": 22,
+    "extract_seconds": 0.206,
+    "full_lecture_chars": 7401,
+    "plan": {
+     "difficulty": "medium",
+     "focus_topics": [
+      "w2 Ethical principles and standards used in engineering practices",
+      "Honesty and Integrity",
+      "Respect for Life, Law, and the Public Good"
+     ],
+     "num_questions": 5,
+     "topic_allocation": {
+      "w2 Ethical principles and standards used in engineering practices": 1,
+      "Honesty and Integrity": 1,
+      "Respect for Life, Law, and the Public Good": 1,
+      "Accuracy and Rigour": 1,
+      "Accuracy vs. Rigour": 1
+     },
+     "reason": "first quiz, starting at medium; no weak topics; introduce unseen topics: w2 Ethical principles and standards used in engineering practices, Honesty and Integrity, Respect for Life, Law, and the Public Good"
+    },
+    "type_plan": {
+     "w2 Ethical principles and standards used in engineering practices": {
+      "mcq": 0,
+      "short": 1
+     },
+     "Honesty and Integrity": {
+      "mcq": 0,
+      "short": 1
+     },
+     "Respect for Life, Law, and the Public Good": {
+      "mcq": 1,
+      "short": 0
+     },
+     "Accuracy and Rigour": {
+      "mcq": 1,
+      "short": 0
+     },
+     "Accuracy vs. Rigour": {
+      "mcq": 1,
+      "short": 0
+     }
+    }
+   },
+   "pm": {
+    "file": "3_Project management, risk management, change management and applications in business life.pdf",
+    "sha256": "13a24cba02bd96b7d314022be42595c61fa5b8f3e264662625f18b29376cb56f",
+    "pages": 19,
+    "chunks": 32,
+    "extract_seconds": 0.144,
+    "full_lecture_chars": 12703,
+    "plan": {
+     "difficulty": "medium",
+     "focus_topics": [
+      "w3_Project management, risk management, change management and applications in business",
+      "Project Management Fundamentals",
+      "! Project Management Applications in Business Life for Engineers"
+     ],
+     "num_questions": 5,
+     "topic_allocation": {
+      "w3_Project management, risk management, change management and applications in business": 1,
+      "Project Management Fundamentals": 1,
+      "! Project Management Applications in Business Life for Engineers": 1,
+      "! What is the PMP Certification?": 1,
+      "! T\u00dcB\u0130TAK 2209 Project Programs for": 1
+     },
+     "reason": "first quiz, starting at medium; no weak topics; introduce unseen topics: w3_Project management, risk management, change management and applications in business, Project Management Fundamentals, ! Project Management Applications in Business Life for Engineers"
+    },
+    "type_plan": {
+     "w3_Project management, risk management, change management and applications in business": {
+      "mcq": 0,
+      "short": 1
+     },
+     "Project Management Fundamentals": {
+      "mcq": 0,
+      "short": 1
+     },
+     "! Project Management Applications in Business Life for Engineers": {
+      "mcq": 1,
+      "short": 0
+     },
+     "! What is the PMP Certification?": {
+      "mcq": 1,
+      "short": 0
+     },
+     "! T\u00dcB\u0130TAK 2209 Project Programs for": {
+      "mcq": 1,
+      "short": 0
+     }
+    }
+   }
+  },
+  "raw_file": "raw_20261204T135008Z.jsonl",
+  "batches": [
+   "20261204T133847Z",
+   "20261204T135008Z"
+  ]
+ },
+ "overall": {
+  "template": {
+   "runs": 20,
+   "provider_outages": 0,
+   "valid_quiz_when_provider_answered": [
+    10,
+    20
+   ],
+   "runs_failed_no_quiz": 0,
+   "failure_reasons": [],
+   "valid_quiz": [
+    10,
+    20
+   ],
+   "plan_followed": [
+    10,
+    20
+   ],
+   "questions": 90,
+   "q_structural": [
+    90,
+    90
+   ],
+   "q_evidence_verbatim": [
+    90,
+    90
+   ],
+   "q_evidence_on_page": [
+    90,
+    90
+   ],
+   "q_answer_supported": [
+    90,
+    90
+   ],
+   "first_attempt_success": null,
+   "http_attempts_total": 0,
+   "transport_errors": 0,
+   "latency_mean_s": 0.0098952,
+   "latency_median_s": 0.008788,
+   "latency_max_s": 0.019662,
+   "in_tok_mean": 0,
+   "out_tok_mean": 0,
+   "cost_mean_usd": 0.0,
+   "cost_total_usd": 0.0,
+   "chars_sent_mean": 0
+  },
+  "direct_full_context": {
+   "runs": 20,
+   "provider_outages": 7,
+   "valid_quiz_when_provider_answered": [
+    13,
+    13
+   ],
+   "runs_failed_no_quiz": 7,
+   "failure_reasons": [
+    "LLMUnavailableError: The LLM provider returned HTTP 503."
+   ],
+   "valid_quiz": [
+    13,
+    20
+   ],
+   "plan_followed": [
+    13,
+    20
+   ],
+   "questions": 65,
+   "q_structural": [
+    65,
+    65
+   ],
+   "q_evidence_verbatim": [
+    61,
+    65
+   ],
+   "q_evidence_on_page": [
+    61,
+    65
+   ],
+   "q_answer_supported": [
+    60,
+    65
+   ],
+   "first_attempt_success": [
+    8,
+    20
+   ],
+   "http_attempts_total": 32,
+   "transport_errors": 19,
+   "latency_mean_s": 6.864230769230769,
+   "latency_median_s": 5.966,
+   "latency_max_s": 12.982,
+   "in_tok_mean": 2541.3846153846152,
+   "out_tok_mean": 763.9230769230769,
+   "cost_mean_usd": 0.002672223076923077,
+   "cost_total_usd": 0.0347389,
+   "chars_sent_mean": 11071.615384615385
+  },
+  "studymate_retrieval": {
+   "runs": 20,
+   "provider_outages": 7,
+   "valid_quiz_when_provider_answered": [
+    12,
+    13
+   ],
+   "runs_failed_no_quiz": 8,
+   "failure_reasons": [
+    "LLMUnavailableError: The LLM provider returned HTTP 503.",
+    "QuizValidationError: Generated quiz failed validation: Expected 2 short-answer questions; got 5.; Topic 'Respe"
+   ],
+   "valid_quiz": [
+    12,
+    20
+   ],
+   "plan_followed": [
+    12,
+    20
+   ],
+   "questions": 60,
+   "q_structural": [
+    60,
+    60
+   ],
+   "q_evidence_verbatim": [
+    60,
+    60
+   ],
+   "q_evidence_on_page": [
+    60,
+    60
+   ],
+   "q_answer_supported": [
+    60,
+    60
+   ],
+   "first_attempt_success": [
+    7,
+    20
+   ],
+   "http_attempts_total": 36,
+   "transport_errors": 20,
+   "latency_mean_s": 7.562333333333333,
+   "latency_median_s": 5.6935,
+   "latency_max_s": 14.091,
+   "in_tok_mean": 3154.4166666666665,
+   "out_tok_mean": 1192.3333333333333,
+   "cost_mean_usd": 0.003927158333333333,
+   "cost_total_usd": 0.0529491,
+   "chars_sent_mean": 6917.583333333333
+  }
+ },
+ "ethics": {
+  "template": {
+   "runs": 10,
+   "provider_outages": 0,
+   "valid_quiz_when_provider_answered": [
+    10,
+    10
+   ],
+   "runs_failed_no_quiz": 0,
+   "failure_reasons": [],
+   "valid_quiz": [
+    10,
+    10
+   ],
+   "plan_followed": [
+    10,
+    10
+   ],
+   "questions": 50,
+   "q_structural": [
+    50,
+    50
+   ],
+   "q_evidence_verbatim": [
+    50,
+    50
+   ],
+   "q_evidence_on_page": [
+    50,
+    50
+   ],
+   "q_answer_supported": [
+    50,
+    50
+   ],
+   "first_attempt_success": null,
+   "http_attempts_total": 0,
+   "transport_errors": 0,
+   "latency_mean_s": 0.0072986,
+   "latency_median_s": 0.007155,
+   "latency_max_s": 0.011653,
+   "in_tok_mean": 0,
+   "out_tok_mean": 0,
+   "cost_mean_usd": 0.0,
+   "cost_total_usd": 0.0,
+   "chars_sent_mean": 0
+  },
+  "direct_full_context": {
+   "runs": 10,
+   "provider_outages": 6,
+   "valid_quiz_when_provider_answered": [
+    4,
+    4
+   ],
+   "runs_failed_no_quiz": 6,
+   "failure_reasons": [
+    "LLMUnavailableError: The LLM provider returned HTTP 503."
+   ],
+   "valid_quiz": [
+    4,
+    10
+   ],
+   "plan_followed": [
+    4,
+    10
+   ],
+   "questions": 20,
+   "q_structural": [
+    20,
+    20
+   ],
+   "q_evidence_verbatim": [
+    18,
+    20
+   ],
+   "q_evidence_on_page": [
+    18,
+    20
+   ],
+   "q_answer_supported": [
+    17,
+    20
+   ],
+   "first_attempt_success": [
+    2,
+    10
+   ],
+   "http_attempts_total": 18,
+   "transport_errors": 14,
+   "latency_mean_s": 7.070749999999999,
+   "latency_median_s": 5.644,
+   "latency_max_s": 12.982,
+   "in_tok_mean": 1739,
+   "out_tok_mean": 812.5,
+   "cost_mean_usd": 0.00255295,
+   "cost_total_usd": 0.0102118,
+   "chars_sent_mean": 7401
+  },
+  "studymate_retrieval": {
+   "runs": 10,
+   "provider_outages": 4,
+   "valid_quiz_when_provider_answered": [
+    5,
+    6
+   ],
+   "runs_failed_no_quiz": 5,
+   "failure_reasons": [
+    "LLMUnavailableError: The LLM provider returned HTTP 503.",
+    "QuizValidationError: Generated quiz failed validation: Expected 2 short-answer questions; got 5.; Topic 'Respe"
+   ],
+   "valid_quiz": [
+    5,
+    10
+   ],
+   "plan_followed": [
+    5,
+    10
+   ],
+   "questions": 25,
+   "q_structural": [
+    25,
+    25
+   ],
+   "q_evidence_verbatim": [
+    25,
+    25
+   ],
+   "q_evidence_on_page": [
+    25,
+    25
+   ],
+   "q_answer_supported": [
+    25,
+    25
+   ],
+   "first_attempt_success": [
+    2,
+    10
+   ],
+   "http_attempts_total": 20,
+   "transport_errors": 12,
+   "latency_mean_s": 8.8648,
+   "latency_median_s": 10.045,
+   "latency_max_s": 13.457,
+   "in_tok_mean": 2156.8,
+   "out_tok_mean": 1279.8,
+   "cost_mean_usd": 0.0038465400000000003,
+   "cost_total_usd": 0.0250559,
+   "chars_sent_mean": 2339
+  }
+ },
+ "pm": {
+  "template": {
+   "runs": 10,
+   "provider_outages": 0,
+   "valid_quiz_when_provider_answered": [
+    0,
+    10
+   ],
+   "runs_failed_no_quiz": 0,
+   "failure_reasons": [],
+   "valid_quiz": [
+    0,
+    10
+   ],
+   "plan_followed": [
+    0,
+    10
+   ],
+   "questions": 40,
+   "q_structural": [
+    40,
+    40
+   ],
+   "q_evidence_verbatim": [
+    40,
+    40
+   ],
+   "q_evidence_on_page": [
+    40,
+    40
+   ],
+   "q_answer_supported": [
+    40,
+    40
+   ],
+   "first_attempt_success": null,
+   "http_attempts_total": 0,
+   "transport_errors": 0,
+   "latency_mean_s": 0.0124918,
+   "latency_median_s": 0.011793,
+   "latency_max_s": 0.019662,
+   "in_tok_mean": 0,
+   "out_tok_mean": 0,
+   "cost_mean_usd": 0.0,
+   "cost_total_usd": 0.0,
+   "chars_sent_mean": 0
+  },
+  "direct_full_context": {
+   "runs": 10,
+   "provider_outages": 1,
+   "valid_quiz_when_provider_answered": [
+    9,
+    9
+   ],
+   "runs_failed_no_quiz": 1,
+   "failure_reasons": [
+    "LLMUnavailableError: The LLM provider returned HTTP 503."
+   ],
+   "valid_quiz": [
+    9,
+    10
+   ],
+   "plan_followed": [
+    9,
+    10
+   ],
+   "questions": 45,
+   "q_structural": [
+    45,
+    45
+   ],
+   "q_evidence_verbatim": [
+    43,
+    45
+   ],
+   "q_evidence_on_page": [
+    43,
+    45
+   ],
+   "q_answer_supported": [
+    43,
+    45
+   ],
+   "first_attempt_success": [
+    6,
+    10
+   ],
+   "http_attempts_total": 14,
+   "transport_errors": 5,
+   "latency_mean_s": 6.772444444444444,
+   "latency_median_s": 5.966,
+   "latency_max_s": 11.517,
+   "in_tok_mean": 2898,
+   "out_tok_mean": 742.3333333333334,
+   "cost_mean_usd": 0.0027252333333333337,
+   "cost_total_usd": 0.024527100000000003,
+   "chars_sent_mean": 12703
+  },
+  "studymate_retrieval": {
+   "runs": 10,
+   "provider_outages": 3,
+   "valid_quiz_when_provider_answered": [
+    7,
+    7
+   ],
+   "runs_failed_no_quiz": 3,
+   "failure_reasons": [
+    "LLMUnavailableError: The LLM provider returned HTTP 503."
+   ],
+   "valid_quiz": [
+    7,
+    10
+   ],
+   "plan_followed": [
+    7,
+    10
+   ],
+   "questions": 35,
+   "q_structural": [
+    35,
+    35
+   ],
+   "q_evidence_verbatim": [
+    35,
+    35
+   ],
+   "q_evidence_on_page": [
+    35,
+    35
+   ],
+   "q_answer_supported": [
+    35,
+    35
+   ],
+   "first_attempt_success": [
+    5,
+    10
+   ],
+   "http_attempts_total": 16,
+   "transport_errors": 8,
+   "latency_mean_s": 6.632,
+   "latency_median_s": 5.509,
+   "latency_max_s": 14.091,
+   "in_tok_mean": 3867,
+   "out_tok_mean": 1129.857142857143,
+   "cost_mean_usd": 0.003984742857142857,
+   "cost_total_usd": 0.0278932,
+   "chars_sent_mean": 10188
+  }
+ },
+ "quality": {
+  "direct_full_context": {
+   "n": 20,
+   "mean_8": 7.75
+  },
+  "studymate_retrieval": {
+   "n": 20,
+   "mean_8": 7.8
+  },
+  "template": {
+   "n": 9,
+   "mean_8": 6.185185185185185
+  }
+ }
+}

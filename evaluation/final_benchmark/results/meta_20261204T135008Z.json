@@ -1,0 +1,113 @@
+{
+ "timestamp_utc": "20261204T135008Z",
+ "commit": "18f72c31cfaf54ec0825c73a19202ff8e9596172",
+ "provider": "gemini",
+ "model": "gemini-3.5-flash-lite",
+ "temperature_default": 0.2,
+ "validation_retries": 1,
+ "max_retries": 1,
+ "price_usd_per_million": {
+  "input": 0.3,
+  "output": 2.5
+ },
+ "python": "3.12.10",
+ "runs_per_llm_method": 5,
+ "pause_s": 30.0,
+ "lectures": {
+  "ethics": {
+   "file": "2_Ethical principles and standards used in engineering practices (1).pdf",
+   "sha256": "023e8cc21e0f7ff3133b8885e77f5e1bfd5f8dc7ae7523855e689f77214e81b1",
+   "pages": 20,
+   "chunks": 22,
+   "extract_seconds": 0.206,
+   "full_lecture_chars": 7401,
+   "plan": {
+    "difficulty": "medium",
+    "focus_topics": [
+     "w2 Ethical principles and standards used in engineering practices",
+     "Honesty and Integrity",
+     "Respect for Life, Law, and the Public Good"
+    ],
+    "num_questions": 5,
+    "topic_allocation": {
+     "w2 Ethical principles and standards used in engineering practices": 1,
+     "Honesty and Integrity": 1,
+     "Respect for Life, Law, and the Public Good": 1,
+     "Accuracy and Rigour": 1,
+     "Accuracy vs. Rigour": 1
+    },
+    "reason": "first quiz, starting at medium; no weak topics; introduce unseen topics: w2 Ethical principles and standards used in engineering practices, Honesty and Integrity, Respect for Life, Law, and the Public Good"
+   },
+   "type_plan": {
+    "w2 Ethical principles and standards used in engineering practices": {
+     "mcq": 0,
+     "short": 1
+    },
+    "Honesty and Integrity": {
+     "mcq": 0,
+     "short": 1
+    },
+    "Respect for Life, Law, and the Public Good": {
+     "mcq": 1,
+     "short": 0
+    },
+    "Accuracy and Rigour": {
+     "mcq": 1,
+     "short": 0
+    },
+    "Accuracy vs. Rigour": {
+     "mcq": 1,
+     "short": 0
+    }
+   }
+  },
+  "pm": {
+   "file": "3_Project management, risk management, change management and applications in business life.pdf",
+   "sha256": "13a24cba02bd96b7d314022be42595c61fa5b8f3e264662625f18b29376cb56f",
+   "pages": 19,
+   "chunks": 32,
+   "extract_seconds": 0.144,
+   "full_lecture_chars": 12703,
+   "plan": {
+    "difficulty": "medium",
+    "focus_topics": [
+     "w3_Project management, risk management, change management and applications in business",
+     "Project Management Fundamentals",
+     "! Project Management Applications in Business Life for Engineers"
+    ],
+    "num_questions": 5,
+    "topic_allocation": {
+     "w3_Project management, risk management, change management and applications in business": 1,
+     "Project Management Fundamentals": 1,
+     "! Project Management Applications in Business Life for Engineers": 1,
+     "! What is the PMP Certification?": 1,
+     "! TÜBİTAK 2209 Project Programs for": 1
+    },
+    "reason": "first quiz, starting at medium; no weak topics; introduce unseen topics: w3_Project management, risk management, change management and applications in business, Project Management Fundamentals, ! Project Management Applications in Business Life for Engineers"
+   },
+   "type_plan": {
+    "w3_Project management, risk management, change management and applications in business": {
+     "mcq": 0,
+     "short": 1
+    },
+    "Project Management Fundamentals": {
+     "mcq": 0,
+     "short": 1
+    },
+    "! Project Management Applications in Business Life for Engineers": {
+     "mcq": 1,
+     "short": 0
+    },
+    "! What is the PMP Certification?": {
+     "mcq": 1,
+     "short": 0
+    },
+    "! TÜBİTAK 2209 Project Programs for": {
+     "mcq": 1,
+     "short": 0
+    }
+   }
+  }
+ },
+ "raw_file": "raw_20261204T135008Z.jsonl"
+}
