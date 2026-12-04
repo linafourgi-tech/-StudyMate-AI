@@ -13,7 +13,7 @@ The evaluation uses **four distinct evidence types**, which must not be combined
 1. **Synthetic template baseline:** 10 hand-authored teaching cases in `evaluation/benchmark_cases.json`, of which eight are covered and two have missing information. The template receives manually annotated correct facts and distractors and makes no LLM calls. Consequently its very low latency does **not** measure autonomous quiz preparation.
 2. **Live backend Gemini benchmark:** exactly the same 10 synthetic cases, passed through Role 1's LLM backend with direct MCQ prompts (`python -m evaluation.run_benchmarks --mode live`). This is **not** the integrated Role 3 quiz-generation pipeline. The live requests explicitly used temperature 0; the overall configured default is 0.2.
 3. **Live feedback reference evaluation:** six synthetic correct/incorrect answer cases in `evaluation/feedback_cases.json`, through the real Role 4 grading and separate feedback-generation components. The prepared reference fact in each case was provided as its synthetic lecture chunk. Reference score accuracy and answer grounding were checked against those facts.
-4. **Live integrated-app exercise:** two real text-based lecture PDFs, Ethics (20 pages) and Project Management (19 pages), through `app.py` via Streamlit `AppTest`. Tested PDF upload, summary, five-question quizzes, scripted correct/incorrect student answers, grading, explanations, progress and a next adaptive quiz, with up to two UI-level retries when a quiz was rejected.
+4. **Live integratedManual quiz-preparation timeManual quiz-preparation timeManual quiz-preparation time-app exercise:** two real text-based lecture PDFs, Ethics (20 pages) and Project Management (19 pages), through `app.py` via Streamlit `AppTest`. Tested PDF upload, summary, five-question quizzes, scripted correct/incorrect student answers, grading, explanations, progress and a next adaptive quiz, with up to two UI-level retries when a quiz was rejected.
 
 Question-quality criteria are grounding, correctness, clarity and distractors (0–2 each; maximum **8**). Feedback-quality criteria are grading, evidence and usefulness (0–2 each; maximum **6**). The automated tests and format validator only verify behavior or structure; human-rated quality is not implied by passing them. The 15 accepted integrated questions were described as factually checked by the teammate, but full independently verified rubric scores were **not** supplied.The review worksheet now includes AI-assisted scores by SA for 7 synthetic MCQs and 6 grader-feedback examples. The integrated real-PDF questions have not been independently scored.
 
@@ -53,10 +53,10 @@ A total of **15 accepted questions** were displayed and graded across the three 
 
 **Cost basis and totals:** Google Gemini 3.5 Flash-Lite Standard paid-tier prices on 2026-12-02 were **$0.30 per million input tokens** and **$2.50 per million output tokens (including thinking tokens)**. Reference: <https://ai.google.dev/gemini-api/docs/pricing>. The live direct benchmark cost $0.001980, reference grading/feedback cost $0.00418, and two integrated runs cost $0.035139. **Total estimated cost ≈ $0.04130 USD**, excluding an additional diagnostic call and any unreported usage for failed calls, taxes, discounts or billing differences. These figures are estimates, **not actual billed charges**.
 
-**Manual quiz-preparation time:** N/A (not measured).  
-**StudyMate preparation plus checking time:** N/A (not measured).  
-**Time saved:** N/A (no fair timed comparison was performed).  
-**Mean end-to-end app quiz-preparation time:** N/A (provider-call latencies were measured, but not a comparable whole-quiz stopwatch).
+****Manual quiz-preparation time:** Approximately 706 seconds (11 minutes 46 seconds) for 3 MCQs and 2 short-answer questions. Preliminary measurement; the first question was prepared during practice.:** N/A (not measured).  
+**StudyMate preparation plus checking time:** 178.95 seconds (2 minutes 58.95 seconds), including PDF processing (0.31 seconds), AI generation (6.17 seconds), and human review by SA (172.47 seconds). 
+**Time saved:** Approximately 527.05 seconds (8 minutes 47.05 seconds), representing a 74.65% reduction in preparation time. This is a preliminary estimate based on one trial with approximate manual timing. 
+**Mean end-to-end app quiz-preparation time:** N/A (no directly comparable end-to-end stopwatch measurement). The primary AI run recorded 0.31 seconds for PDF processing and 6.17 seconds for server-side quiz generation, excluding browser rendering and human review.
 
 ## Limitations and observed failures
 
