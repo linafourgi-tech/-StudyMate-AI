@@ -216,7 +216,7 @@ For grading accuracy, compare `actual_score` with `reference_score`. For usefuln
 
 ## C. Integrated-app full PDF scoring still requires source PDFs
 
-The integrated result file includes the 15 accepted questions and truncated cited chunks from two real lectures, but **not the two full PDFs**. Independent assessment of entire lecture grounding and an accurate score requires obtaining the permitted original PDFs and checking evidence at the cited pages. Mark unverified criteria N/A until then. The Ethics adaptive quiz failed three validation attempts.
+The integrated result file includes the 15 accepted questions and truncated cited chunks from two real lectures, but **not the two full PDFs**. Independent assessment of entire lecture grounding and an accurate score requires obtaining the permitted original PDFs and checking evidence at the cited pages. Mark unverified criteria N/A until then. In the historical `3b7a23a` run, the Ethics adaptive quiz failed three validation attempts; a later teammate retest after PR #18 reported success (12/12). This worksheet does not independently validate that later run.
 
 ## D. Completed Review Summary (AI-Assisted)
 
@@ -225,4 +225,4 @@ The integrated result file includes the 15 accepted questions and truncated cite
 - Number of reference feedback examples actually rated: 6 / 6.
 - Mean feedback score: 6 / 6 (100%, based on 6 reviewed grader-feedback examples).
 - Reviewer initials and date: SA, December 2, 2026.
-- Any disagreements or limitations: The evaluation used a small synthetic dataset and one reviewer (SA). Gemini incorrectly refused case cs_02, and the separate feedback generator failed for feedback_06. The Ethics adaptive quiz also failed validation. Full-PDF grounding still requires independent verification.
+- Any disagreements or limitations: The evaluation used a small synthetic dataset and one reviewer (SA). Gemini incorrectly refused case cs_02, and the separate feedback generator failed for feedback_06. The Ethics adaptive quiz failed in the historical `3b7a23a` run; PR #18 later addressed it and a teammate reported 12/12 successful adaptive quizzes on the original Ethics PDF. Full-PDF grounding still requires independent verification by Role 7.
