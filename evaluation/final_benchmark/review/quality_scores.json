@@ -1,0 +1,400 @@
+{
+ "scorer": "Claude (AI assistant) — AI-assisted, single scorer, blinded by shuffled IDs (imperfect: cloze style and raw [pX-cY] tags are recognisable)",
+ "rubric": "evaluation/quality_rubric.md",
+ "date": "2026-12-04",
+ "facts_verified_against": "extracted lecture text (src.pdf_processor) of both original PDFs",
+ "scores": {
+  "R01": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "Verbatim p.16 list; correct.",
+   "note": "Planned topic was the cover page; question drifted to p.16 (Change Management)."
+  },
+  "R02": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "Table cell p.7 verified (Accuracy column); plausible table-cell distractors.",
+   "note": ""
+  },
+  "R03": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct and grounded; distractors implausible and the answer is the conspicuously long option.",
+   "note": ""
+  },
+  "R04": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.1 sentence; correct.",
+   "note": ""
+  },
+  "R05": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "Focus row p.7 verified; distractors are other table cells.",
+   "note": ""
+  },
+  "R06": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.2 definition verbatim.",
+   "note": ""
+  },
+  "R07": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.9 9,000 TL verified; plausible numeric distractors.",
+   "note": ""
+  },
+  "R08": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "Same fact as R07.",
+   "note": "Raw [p9-c2] tag in stored text; the app renders it as (p. 9)."
+  },
+  "R09": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Cloze; 'error' plausible, 'build'/'cover' not.",
+   "note": ""
+  },
+  "R10": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.1 sentence; answer copies evidence.",
+   "note": ""
+  },
+  "R11": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct; distractors are obviously wrong (profit above all, ignore environment).",
+   "note": ""
+  },
+  "R12": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.8: four-year degree + 36 months verified; plausible numbers.",
+   "note": ""
+  },
+  "R13": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.3 Scope definition verified.",
+   "note": ""
+  },
+  "R14": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 1,
+   "distractors": 0,
+   "justification": "Stem contains table-header debris ('Rigour Rigour Accuracy The ___'); distractors clearly invalid (an adverb, unrelated nouns).",
+   "note": ""
+  },
+  "R15": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "Rigour column p.7 verified; strong distractors.",
+   "note": ""
+  },
+  "R16": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.7 verified; distractors are other application areas.",
+   "note": ""
+  },
+  "R17": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.8 180 questions verified.",
+   "note": ""
+  },
+  "R18": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "Same fact as R07.",
+   "note": ""
+  },
+  "R19": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct; distractors obviously wrong.",
+   "note": ""
+  },
+  "R20": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.3 verbatim.",
+   "note": ""
+  },
+  "R21": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct, but the answer is one of the two names in the stem (effectively a 50/50 choice).",
+   "note": ""
+  },
+  "R22": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.8 verified.",
+   "note": ""
+  },
+  "R23": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.7 Product Development verified; plausible distractors.",
+   "note": ""
+  },
+  "R24": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct; distractors obviously wrong.",
+   "note": ""
+  },
+  "R25": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.7 lean manufacturing verified; Agile is a lecture term, so a good distractor.",
+   "note": ""
+  },
+  "R26": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.3 Project Life Cycle definition verified (evidence quote is only the heading).",
+   "note": ""
+  },
+  "R27": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.16 components correct; evidence is a reformatted list.",
+   "note": "Planned topic was the cover page; question drifted to p.16."
+  },
+  "R28": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct; distractors too easy.",
+   "note": ""
+  },
+  "R29": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Cloze; 'emphasize' plausible, two nouns are not.",
+   "note": ""
+  },
+  "R30": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.1 sentence.",
+   "note": ""
+  },
+  "R31": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.7 verified; Quality Assurance and Compliance is another real lecture area.",
+   "note": ""
+  },
+  "R32": {
+   "grounding": 2,
+   "correctness": 1,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "Blank 'highest' is a trivial adjective; other fillers ('ethical') would fit, so the answer is not unique.",
+   "note": ""
+  },
+  "R33": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.3 verbatim.",
+   "note": ""
+  },
+  "R34": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "Same fact as R07.",
+   "note": ""
+  },
+  "R35": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct; distractors obviously wrong.",
+   "note": ""
+  },
+  "R36": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "Instructor name, p.1.",
+   "note": "Low learning value: instructor-name trivia from the cover topic."
+  },
+  "R37": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "Instructor name, p.1.",
+   "note": "Low learning value: instructor-name trivia from the cover topic."
+  },
+  "R38": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 2,
+   "justification": "p.8 'Covers three domains' verified.",
+   "note": ""
+  },
+  "R39": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.3 verbatim.",
+   "note": ""
+  },
+  "R40": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.3 verbatim (identical to R39).",
+   "note": ""
+  },
+  "R41": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct; distractors obviously wrong.",
+   "note": ""
+  },
+  "R42": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.1 paraphrase, supported.",
+   "note": ""
+  },
+  "R43": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Correct; distractors obviously wrong.",
+   "note": ""
+  },
+  "R44": {
+   "grounding": 2,
+   "correctness": 1,
+   "clarity": 1,
+   "distractors": null,
+   "justification": "Cloze stem starts with the instructor's name (page debris); 'essential' could also be 'important'/'crucial'.",
+   "note": ""
+  },
+  "R45": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "p.2 verbatim.",
+   "note": ""
+  },
+  "S01": {
+   "grounding": 2,
+   "correctness": 1,
+   "clarity": 2,
+   "distractors": null,
+   "justification": "Cloze 'undertaken'; 'carried out'/'designed' also fit, so the answer is not unique.",
+   "note": "UNBLINDED supplement: the template's PM runs were PARTIAL (4/5) and therefore excluded from the blinded sample."
+  },
+  "S02": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 1,
+   "distractors": 0,
+   "justification": "Stem begins with slide-heading debris; 'constraints'/'deliverable'/'descriptive' cannot replace an adverb.",
+   "note": "UNBLINDED supplement: the template's PM runs were PARTIAL (4/5) and therefore excluded from the blinded sample."
+  },
+  "S03": {
+   "grounding": 2,
+   "correctness": 2,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "'documentation' semi-plausible; 'accommodation'/'participation' are not.",
+   "note": "UNBLINDED supplement: the template's PM runs were PARTIAL (4/5) and therefore excluded from the blinded sample."
+  },
+  "S04": {
+   "grounding": 2,
+   "correctness": 1,
+   "clarity": 2,
+   "distractors": 1,
+   "justification": "Distractor 'delivered' also completes the sentence correctly, so the item is ambiguous.",
+   "note": "UNBLINDED supplement: the template's PM runs were PARTIAL (4/5) and therefore excluded from the blinded sample."
+  }
+ }
+}

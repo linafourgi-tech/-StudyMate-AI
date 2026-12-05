@@ -32,16 +32,26 @@ validity, grounding, quality, latency, cost and privacy?
 * **Tokens and cost:** provider-reported token usage summed over every HTTP attempt of a run, including retries. Thinking tokens count as output.
 * **Privacy proxy:** lecture characters placed in the provider request (StudyMate: the selected passages block; direct: the whole extracted lecture; template: 0).
 
-## PRELIMINARY AI-assisted quality assessment (separate from the automated measurements)
+## Question-quality assessment (separate from the automated measurements)
 
-* **Sample:** for each lecture, template run 1 plus the first two **successful** runs of each LLM method (5 questions per quiz): 45 blinded items. The template's Project Management runs were incomplete (4/5) and so were missed by this rule. Their 4 questions were scored afterwards **with the method known** (unblinded supplement S01–S04). Total: 49 items.
-* **Blinding:** items are shuffled with a fixed seed into `review/blinded_review.md`; method labels are kept in `review/review_key.json`, which was not opened until scoring was finished.
-* **Scorer:** Claude (an AI assistant), applying `evaluation/quality_rubric.md` (grounding, correctness, clarity, distractors; 0–2 each) against the extracted lecture text. **This is AI-assisted, not human-rated, and comes from a single scorer.** Blinding is imperfect: the template's cloze style is recognisable. The scorer also wrote the benchmark harness.
-* Short-answer items have no distractors, so their 0–6 score is normalised to /8.
-* **Status: preliminary.** The scores stay provisional until a human reviewer has re-scored the same 49 items.
-* **Human review package** (`review/human_review/`, built by `build_human_review.py`): the same 49 items re-shuffled under new IDs (H01–H49), with the app's internal citation tags (e.g. `[p7-c1]`) removed so they don't reveal StudyMate, and with the text of every cited page. All 49 items, including the 4 supplement items, are blinded for the human reviewer.
-* **Withheld until the human review is complete** (kept locally, not committed): the AI review sheet `review/blinded_review.md`, its method key `review/review_key.json`, the AI scores `review/quality_scores.json` and the human-review key `review/human_review_key.json`. Without these files, `analyze.py` omits the quality table and `verify_results.py` skips its quality section.
-* **Residual blinding risk:** the raw result files (which must be kept) record every question with its method, so the human review also depends on the reviewer not opening the benchmark results before submitting scores. The template's fill-in-the-blank wording is recognisable regardless.
+Both reviews use the same rubric (`evaluation/quality_rubric.md`: Grounding, Correctness, Clarity, Distractors, 0–2 each) on the same 49 items. Short-answer items have no distractors, so their 0–6 total is normalised to /8 (item score = sum / (2 × number of criteria) × 8). A method's score is the mean over its items.
+
+* **Sample:** for each lecture, template run 1 plus the first two **successful** runs of each LLM method (5 questions per quiz): 45 items. The template's Project Management runs were incomplete (4/5) and so were missed by this rule; their 4 questions were added as a supplement (S01–S04). Total: 49 items (template 9, direct 20, StudyMate 20).
+
+**1. Blinded human review (the reported quality scores)**
+* **Reviewer:** one independent human reviewer (initials SA), not involved in building the benchmark, asked not to use an AI assistant.
+* **Package** (`review/human_review/`, built by `build_human_review.py`): the 49 items re-shuffled with a fixed seed under new IDs H01–H49, with the app's internal citation tags (e.g. `[p7-c1]`) removed so they don't reveal StudyMate, plus the extracted text of every cited page (`LECTURE_PAGES.md`) and the original PDFs. All 49 items, including the supplement, were blinded. The method key `review/human_review_key.json` was not shared or committed until the scores were returned.
+* **Completed sheet:** `review/human_review/completed/human_review_scores_SA.csv`, stored exactly as returned (its SHA-256 is checked by `verify_results.py`). Scores and justifications have not been edited.
+* **Validation and unblinding:** `analyze_human_review.py` checks every row (IDs H01–H49 exactly once; lecture and type match the worksheet, key and raw data; scores 0/1/2; `n/a` exactly for short-answer distractors; justification and initials present), unblinds the IDs with the key, and computes per-method scores and the comparison with the AI review. Output: `results/human_review_results.md` and `results/human_review_summary.json`.
+
+**2. Earlier AI-assisted review (kept for comparison; superseded)**
+* **Scorer:** Claude (an AI assistant), single scorer, against the extracted lecture text, on a separately shuffled sheet (`review/blinded_review.md`, IDs R01–R45; key `review/review_key.json`; scores and justifications `review/quality_scores.json`). It was labelled preliminary until the human review was complete.
+* **Weaker blinding:** the 4 supplement items were scored with the method known; raw citation tags were visible; the scorer also wrote the benchmark harness.
+
+**Limits of the quality assessment**
+* A single human reviewer, so no inter-human agreement can be measured. Human–AI agreement is reported instead (`RESULTS.md` section 3a), and the human gave every item 2 for grounding and correctness, so kappa is not informative for those two criteria.
+* **Residual blinding risk:** the raw result files (which must be kept) record every question with its method, so the human review also relied on the reviewer not opening the benchmark results before submitting scores. The template's fill-in-the-blank wording is recognisable regardless.
+* The rubric has no "learning value" criterion: accurate but trivial items (e.g. the instructor's name) can score 8/8. The reviewer noted these in the justifications.
 
 ## Known limitations
 

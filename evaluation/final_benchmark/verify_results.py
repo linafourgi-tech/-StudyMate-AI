@@ -27,6 +27,8 @@ problems: list[str] = []
 lines: list[str] = ["# Verification report (offline, no API calls)", ""]
 
 
+HUMAN_SHEET_SHA256 = "b5a5c9104689761aeede9262aa0b6c256bbb731bff78f746cf8bc5c72746bfba"  # as returned by the reviewer, 2026-12-05
+
 def ok(cond: bool, msg: str) -> None:
     lines.append(f"- {'PASS' if cond else '**FAIL**'}: {msg}")
     if not cond:
@@ -211,7 +213,7 @@ def main() -> int:
         ok(round(100 * share) == pct and f"{pct}%" in doc, f"StudyMate sends {pct}% of the {lec} lecture text")
 
     # ---- 6. Quality-score arithmetic ---------------------------------------------
-    lines += ["", "## 6. AI-assisted (preliminary) quality-score arithmetic", ""]
+    lines += ["", "## 6. Earlier AI-assisted quality-score arithmetic", ""]
     if not (HERE / "review" / "review_key.json").exists() or not (HERE / "review" / "quality_scores.json").exists():
         lines.append("- SKIPPED: AI-review key and scores are withheld until the blinded human review is complete.")
         lines += ["", f"**Result: {'ALL CHECKS PASSED' if not problems else f'{len(problems)} PROBLEM(S)'}** (quality section skipped)"]
@@ -230,6 +232,37 @@ def main() -> int:
         ok(f"{got:.2f}" == want and len(by[m]) == n, f"{m}: {len(by[m])} items, mean {got:.3f}/8 (reported {want})")
     blinded_items = sum(1 for v in key.values() if not v.get("unblinded_supplement"))
     ok(blinded_items == 45, f"45 blinded items + {49 - blinded_items} unblinded supplement items")
+
+    # ---- 7. Human review: integrity, unblinding and published figures ----------------
+    lines += ["", "## 7. Human review (completed sheet, unblinding, published figures)", ""]
+    import csv
+    sheet = HERE / "review" / "human_review" / "completed" / "human_review_scores_SA.csv"
+    hkey = json.loads((HERE / "review" / "human_review_key.json").read_text(encoding="utf-8"))
+    ok(hashlib.sha256(sheet.read_bytes()).hexdigest() == HUMAN_SHEET_SHA256, "completed sheet is byte-identical to the one returned by the reviewer")
+    with sheet.open(encoding="utf-8-sig", newline="") as fh:
+        hrows = list(csv.DictReader(fh))
+    ok([r["item_id"] for r in hrows] == [f"H{i:02d}" for i in range(1, 50)] and set(hkey) == {r["item_id"] for r in hrows},
+       "49 rows H01-H49, each in the human-review key")
+    ok({v["ai_review_id"] for v in hkey.values()} == set(scores), "human key maps one-to-one onto the 49 AI-scored items")
+    hby, hd = defaultdict(list), defaultdict(list)
+    for r in hrows:
+        m = key[hkey[r["item_id"]]["ai_review_id"]]["method"]
+        ok(m == hkey[r["item_id"]]["method"], f"{r['item_id']}: human key and AI key agree on the method")
+        vals = [r["grounding_0_2"], r["correctness_0_2"], r["clarity_0_2"]] + ([] if r["question_type"] == "short" else [r["distractors_0_2"]])
+        ok(all(v in {"0", "1", "2"} for v in vals) and (r["question_type"] == "mcq" or r["distractors_0_2"] == "n/a")
+           and r["justification"].strip() != "", f"{r['item_id']}: valid scores and a justification")
+        nums = [int(v) for v in vals if v in {"0", "1", "2"}]
+        hby[m].append(sum(nums) / (2 * len(nums)) * 8)
+        if r["question_type"] == "mcq":
+            hd[m].append(int(r["distractors_0_2"]))
+    for m, want, pct, d in (("template", "6.52", 81, "0.33"), ("direct_full_context", "7.75", 97, "1.58"), ("studymate_retrieval", "7.70", 96, "1.50")):
+        got = sum(hby[m]) / len(hby[m])
+        ok(f"{got:.2f}" == want and round(100 * got / 8) == pct, f"{m}: human mean {got:.3f}/8 = {100 * got / 8:.1f}% (reported {want}, {pct}%)")
+        dm = sum(hd[m]) / len(hd[m])
+        ok(f"{dm:.2f}" == d, f"{m}: human distractor mean {dm:.3f} (reported {d})")
+    for literal in ["6.52 (81%)", "7.75 (97%)", "7.70 (96%)", "0.33 (n=6)", "1.50 (n=12)", "41 of 49", "| +0.33 | 0.00 | −0.10 |",
+                    "45/49", "26/30", "97% and 96%", "| 81% | 97% | 96% |"]:
+        ok(literal in doc, f"RESULTS.md states `{literal}`")
 
     lines += ["", f"**Result: {'ALL CHECKS PASSED' if not problems else f'{len(problems)} PROBLEM(S)'}**"]
     (RES / "verification_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

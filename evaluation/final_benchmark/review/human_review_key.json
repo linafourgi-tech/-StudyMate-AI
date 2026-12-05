@@ -1,0 +1,349 @@
+{
+ "H01": {
+  "ai_review_id": "R24",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T135008Z/2",
+  "question_id": "q3"
+ },
+ "H02": {
+  "ai_review_id": "R28",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q4"
+ },
+ "H03": {
+  "ai_review_id": "R05",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/2",
+  "question_id": "q5"
+ },
+ "H04": {
+  "ai_review_id": "R27",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q1"
+ },
+ "H05": {
+  "ai_review_id": "R31",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q3"
+ },
+ "H06": {
+  "ai_review_id": "R08",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q5"
+ },
+ "H07": {
+  "ai_review_id": "R17",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q4"
+ },
+ "H08": {
+  "ai_review_id": "R35",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/2",
+  "question_id": "q4"
+ },
+ "H09": {
+  "ai_review_id": "S02",
+  "method": "template",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q2",
+  "unblinded_supplement": true
+ },
+ "H10": {
+  "ai_review_id": "R13",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q2"
+ },
+ "H11": {
+  "ai_review_id": "S03",
+  "method": "template",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q3",
+  "unblinded_supplement": true
+ },
+ "H12": {
+  "ai_review_id": "R38",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q4"
+ },
+ "H13": {
+  "ai_review_id": "S01",
+  "method": "template",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q1",
+  "unblinded_supplement": true
+ },
+ "H14": {
+  "ai_review_id": "R30",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/2",
+  "question_id": "q1"
+ },
+ "H15": {
+  "ai_review_id": "R41",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T135008Z/2",
+  "question_id": "q4"
+ },
+ "H16": {
+  "ai_review_id": "R39",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/5",
+  "question_id": "q2"
+ },
+ "H17": {
+  "ai_review_id": "R12",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q4"
+ },
+ "H18": {
+  "ai_review_id": "R03",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/5",
+  "question_id": "q4"
+ },
+ "H19": {
+  "ai_review_id": "R07",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q5"
+ },
+ "H20": {
+  "ai_review_id": "R33",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/2",
+  "question_id": "q2"
+ },
+ "H21": {
+  "ai_review_id": "R14",
+  "method": "template",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q5"
+ },
+ "H22": {
+  "ai_review_id": "R40",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T135008Z/2",
+  "question_id": "q2"
+ },
+ "H23": {
+  "ai_review_id": "R26",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q2"
+ },
+ "H24": {
+  "ai_review_id": "R04",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T135008Z/2",
+  "question_id": "q1"
+ },
+ "H25": {
+  "ai_review_id": "R42",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/5",
+  "question_id": "q1"
+ },
+ "H26": {
+  "ai_review_id": "R43",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/2",
+  "question_id": "q3"
+ },
+ "H27": {
+  "ai_review_id": "R20",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q2"
+ },
+ "H28": {
+  "ai_review_id": "R23",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q3"
+ },
+ "H29": {
+  "ai_review_id": "R32",
+  "method": "template",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q2"
+ },
+ "H30": {
+  "ai_review_id": "R09",
+  "method": "template",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q4"
+ },
+ "H31": {
+  "ai_review_id": "R06",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q2"
+ },
+ "H32": {
+  "ai_review_id": "R21",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T135008Z/2",
+  "question_id": "q5"
+ },
+ "H33": {
+  "ai_review_id": "R34",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q5"
+ },
+ "H34": {
+  "ai_review_id": "R10",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q1"
+ },
+ "H35": {
+  "ai_review_id": "R29",
+  "method": "template",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q3"
+ },
+ "H36": {
+  "ai_review_id": "R02",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q5"
+ },
+ "H37": {
+  "ai_review_id": "R16",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q3"
+ },
+ "H38": {
+  "ai_review_id": "R01",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q1"
+ },
+ "H39": {
+  "ai_review_id": "R44",
+  "method": "template",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q1"
+ },
+ "H40": {
+  "ai_review_id": "R45",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q2"
+ },
+ "H41": {
+  "ai_review_id": "R18",
+  "method": "direct_full_context",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q5"
+ },
+ "H42": {
+  "ai_review_id": "R36",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q1"
+ },
+ "H43": {
+  "ai_review_id": "R19",
+  "method": "studymate_retrieval",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/1",
+  "question_id": "q3"
+ },
+ "H44": {
+  "ai_review_id": "R37",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q1"
+ },
+ "H45": {
+  "ai_review_id": "S04",
+  "method": "template",
+  "lecture": "pm",
+  "run": "20261204T133847Z/1",
+  "question_id": "q4",
+  "unblinded_supplement": true
+ },
+ "H46": {
+  "ai_review_id": "R11",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/5",
+  "question_id": "q3"
+ },
+ "H47": {
+  "ai_review_id": "R15",
+  "method": "direct_full_context",
+  "lecture": "ethics",
+  "run": "20261204T133847Z/5",
+  "question_id": "q5"
+ },
+ "H48": {
+  "ai_review_id": "R22",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q4"
+ },
+ "H49": {
+  "ai_review_id": "R25",
+  "method": "studymate_retrieval",
+  "lecture": "pm",
+  "run": "20261204T133847Z/3",
+  "question_id": "q3"
+ }
+}

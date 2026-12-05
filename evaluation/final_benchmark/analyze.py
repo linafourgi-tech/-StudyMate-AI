@@ -177,7 +177,7 @@ def quality(rows_key_path=REV / "review_key.json", scores_path=REV / "quality_sc
 
 
 def quality_table(agg):
-    L = ["### PRELIMINARY AI-assisted quality assessment (8-point rubric; single AI scorer; pending human review) — NOT an automated measurement", "",
+    L = ["### Earlier AI-assisted quality assessment (8-point rubric; single AI scorer; superseded by the blinded human review in `human_review_results.md`) — NOT an automated measurement", "",
          "| Rubric (mean, 0–2 each) | " + " | ".join(LABEL[m] for m in METHODS if m in agg) + " |", "|---|" + "---:|" * len(agg)]
     ms = [m for m in METHODS if m in agg]
     def row(name, fn):

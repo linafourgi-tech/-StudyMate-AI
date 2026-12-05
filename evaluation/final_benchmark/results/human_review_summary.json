@@ -1,0 +1,160 @@
+{
+ "reviewer_initials": "SA",
+ "completed_sheet_sha256": "b5a5c9104689761aeede9262aa0b6c256bbb731bff78f746cf8bc5c72746bfba",
+ "items": 49,
+ "problems": [],
+ "methods": {
+  "template": {
+   "n": 9,
+   "n_mcq": 6,
+   "n_short": 3,
+   "human": {
+    "grounding": 2,
+    "correctness": 2,
+    "clarity": 1.6666666666666667,
+    "distractors": 0.3333333333333333
+   },
+   "ai": {
+    "grounding": 2,
+    "correctness": 1.5555555555555556,
+    "clarity": 1.6666666666666667,
+    "distractors": 0.6666666666666666
+   },
+   "human8": 6.518518518518518,
+   "ai8": 6.185185185185185,
+   "human8_by_lecture": {
+    "ethics": 6.333333333333333,
+    "pm": 6.75
+   },
+   "human_full_marks": 2,
+   "human_mcq8": 6.0,
+   "human_short8": 7.555555555555555
+  },
+  "direct_full_context": {
+   "n": 20,
+   "n_mcq": 12,
+   "n_short": 8,
+   "human": {
+    "grounding": 2,
+    "correctness": 2,
+    "clarity": 2,
+    "distractors": 1.5833333333333333
+   },
+   "ai": {
+    "grounding": 2,
+    "correctness": 2,
+    "clarity": 2,
+    "distractors": 1.5833333333333333
+   },
+   "human8": 7.75,
+   "ai8": 7.75,
+   "human8_by_lecture": {
+    "ethics": 7.5,
+    "pm": 8.0
+   },
+   "human_full_marks": 15,
+   "human_mcq8": 7.583333333333333,
+   "human_short8": 8.0
+  },
+  "studymate_retrieval": {
+   "n": 20,
+   "n_mcq": 12,
+   "n_short": 8,
+   "human": {
+    "grounding": 2,
+    "correctness": 2,
+    "clarity": 2,
+    "distractors": 1.5
+   },
+   "ai": {
+    "grounding": 2,
+    "correctness": 2,
+    "clarity": 2,
+    "distractors": 1.6666666666666667
+   },
+   "human8": 7.7,
+   "ai8": 7.8,
+   "human8_by_lecture": {
+    "ethics": 7.5,
+    "pm": 7.9
+   },
+   "human_full_marks": 14,
+   "human_mcq8": 7.5,
+   "human_short8": 8.0
+  }
+ },
+ "agreement": {
+  "grounding": {
+   "n": 49,
+   "exact": 49,
+   "within1": 49,
+   "mad": 0,
+   "human_minus_ai": 0,
+   "kappa_w": null
+  },
+  "correctness": {
+   "n": 49,
+   "exact": 45,
+   "within1": 49,
+   "mad": 0.08163265306122448,
+   "human_minus_ai": 0.08163265306122448,
+   "kappa_w": 0.0
+  },
+  "clarity": {
+   "n": 49,
+   "exact": 49,
+   "within1": 49,
+   "mad": 0,
+   "human_minus_ai": 0,
+   "kappa_w": 1.0
+  },
+  "distractors": {
+   "n": 30,
+   "exact": 26,
+   "within1": 30,
+   "mad": 0.13333333333333333,
+   "human_minus_ai": -0.13333333333333333,
+   "kappa_w": 0.8045602605863192
+  }
+ },
+ "items_all_criteria_identical": 41,
+ "rank_human": [
+  "direct_full_context",
+  "studymate_retrieval",
+  "template"
+ ],
+ "rank_ai": [
+  "studymate_retrieval",
+  "direct_full_context",
+  "template"
+ ],
+ "justifications_with_leading_space": [
+  "H02",
+  "H03",
+  "H04",
+  "H05",
+  "H06",
+  "H09",
+  "H11",
+  "H12",
+  "H17",
+  "H18",
+  "H19",
+  "H20",
+  "H22",
+  "H25",
+  "H26",
+  "H29",
+  "H30",
+  "H34",
+  "H35",
+  "H36",
+  "H37",
+  "H38",
+  "H39",
+  "H43",
+  "H46",
+  "H47",
+  "H48"
+ ]
+}
