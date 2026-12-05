@@ -1,0 +1,50 @@
+item_id,lecture,question_type,grounding_0_2,correctness_0_2,clarity_0_2,distractors_0_2,justification,reviewer_initials
+H01,Ethics,mcq,2,2,2,1,"Explicitly prioritizes public health, safety and welfare; the other choices are rather obvious.",SA
+H02,Ethics,mcq,2,2,2,1, supports reliable data and methods; opposing options are mostly implausible.,SA
+H03,Ethics,mcq,2,2,2,1, identifies rigour as using the right process; some alternatives are drawn from unrelated table rows.,SA
+H04,Project Management,short,2,2,2,n/a, lists all five change-management components exactly.,SA
+H05,Project Management,mcq,2,2,2,2, links machinery and workflow improvements to manufacturing optimization; categories are distinct.,SA
+H06,Project Management,mcq,2,2,2,2," states 9,000 TL for 2209-A; the alternative numeric values are plausible.",SA
+H07,Project Management,mcq,2,2,2,2,Project Management p.8 lists 180 PMP exam questions; all numerical options are distinct.,SA
+H08,Ethics,mcq,2,2,2,1,"Ethics p.6 supports the complete marked response, but competing options are overtly poor practices.",SA
+H09,Project Management,mcq,2,2,1,0, contains efficiently; the quoted stem repeats a heading and distractors do not fit grammatically.,SA
+H10,Project Management,short,2,2,2,n/a,explicitly defines scope as the project boundaries and deliverables.,SA
+H11,Project Management,mcq,2,2,2,1, uses PMP certification; the alternative nouns are mostly easy to eliminate.,SA
+H12,Project Management,mcq,2,2,2,2, names three exam domains; numeric alternatives are reasonable.,SA
+H13,Project Management,short,2,2,2,n/a,includes the exact term undertaken in the project definition.,SA
+H14,Ethics,short,2,2,2,n/a,states the goal of responsible conduct and integrity.,SA
+H15,Ethics,mcq,2,2,2,1,"supports the full answer, while the other options are clearly contrary to good engineering practice.",SA
+H16,Ethics,short,2,2,2,n/a,"lists truthful communication, avoiding deception and reporting or preventing corruption.",SA
+H17,Project Management,mcq,2,2,2,2, states 36 months of experience with a four-year degree; other durations are plausible.,SA
+H18,Ethics,mcq,2,2,2,1, supports the marked answer; the wrong answers are conspicuously unsound practices.,SA
+H19,Project Management,mcq,2,2,2,2," states 9,000 TL; other amounts are distinct plausible numeric choices.",SA
+H20,Ethics,short,2,2,2,n/a, supports each listed honesty and integrity duty.,SA
+H21,Ethics,mcq,2,2,1,0,defines rigour using thoroughness; the stem contains duplicated table text and irrelevant word options.,SA
+H22,Ethics,short,2,2,2,n/a, supports all three duties in the marked answer.,SA
+H23,Project Management,short,2,2,2,n/a,defines the Project Life Cycle as phases from initiation to closure; the supplied evidence quote is brief.,SA
+H24,Ethics,short,2,2,2,n/a,explicitly links ethical principles to responsible conduct and integrity.,SA
+H25,Ethics,short,2,2,2,n/a, states the same responsibility and integrity purpose in the marked answer.,SA
+H26,Ethics,mcq,2,2,2,1, supports prioritizing public welfare; the incorrect options are simplistic.,SA
+H27,Ethics,short,2,2,2,n/a,"specifies truthfulness, avoiding deception and action against corrupt practices.",SA
+H28,Project Management,mcq,2,2,2,2,"links Gantt charts, WBS and Agile to product development; choices are relevant areas.",SA
+H29,Ethics,short,2,2,2,n/a, uses highest verbatim; this is a low-demand word-recall item.,SA
+H30,Ethics,mcq,2,2,2,0," uses rigor exactly; distractors build, cover and error are implausible in context.",SA
+H31,Project Management,short,2,2,2,n/a,gives the identical definition of a project.,SA
+H32,Ethics,mcq,2,2,2,1,contrasts accuracy with rigour; some alternative terms are noticeably unrelated.,SA
+H33,Project Management,mcq,2,2,2,2,"lists 9,000 TL for 2209-A; competing values are distinct.",SA
+H34,Ethics,short,2,2,2,n/a, explains that ethical principles support responsibility and integrity.,SA
+H35,Ethics,mcq,2,2,2,0, says prioritize; alternatives such as committees and challenges do not fit the sentence.,SA
+H36,Ethics,mcq,2,2,2,2, defines accuracy as being correct and free from error; other options refer to adjacent ideas.,SA
+H37,Project Management,mcq,2,2,2,2, links workflow and machinery upgrades with manufacturing optimization; alternative areas are plausible.,SA
+H38,Project Management,short,2,2,2,n/a, explicitly lists the five change-management components.,SA
+H39,Ethics,short,2,2,1,n/a, states essential;the fill-in stem awkwardly merges the lecturer name into the sentence.,SA
+H40,Project Management,short,2,2,2,n/a,defines a project as a temporary endeavour producing a unique result.,SA
+H41,Project Management,mcq,2,2,2,2,"explicitly gives the 2209-A maximum as 9,000 TL; distractors are plausible amounts.",SA
+H42,Project Management,short,2,2,2,n/a,names the instructor; the question is accurate but tests lecture-cover trivia.,SA
+H43,Ethics,mcq,2,2,2,1," supports public welfare as engineers' duty, while the other options are very obviously unacceptable.",SA
+H44,Project Management,short,2,2,2,n/a,identifies the instructor; accurate but of limited conceptual learning value.,SA
+H45,Project Management,mcq,2,2,2,1,states projects are prepared by students; alternatives are mostly straightforward vocabulary.,SA
+H46,Ethics,mcq,2,2,2,1," prioritizes public health, safety and welfare; all incorrect answers are implausibly unethical.",SA
+H47,Ethics,mcq,2,2,2,2, defines rigour as thorough and consistent application of methods; alternatives echo neighboring concepts.,SA
+H48,Project Management,mcq,2,2,2,2, states 180 questions; numerical distractors are distinct and reasonable.,SA
+H49,Project Management,mcq,2,2,2,1,links lean manufacturing to process optimization; most alternatives belong clearly to software methods.,SA
