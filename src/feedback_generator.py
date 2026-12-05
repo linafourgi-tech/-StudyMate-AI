@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .answer_evaluator import _original_citations, _relevant_chunks
-from .llm_service import LLMService, get_llm_service
+from .llm_service import LLMNotInMaterialError, LLMService, get_llm_service
 from .prompts import prepare_grounded_request
 from .schemas import LectureChunk
 
@@ -99,7 +99,24 @@ def generate_feedback(
     prepared = prepare_grounded_request(
         task, relevant_chunks, json.dumps({"items": items}), response_format="json",
         temperature=0, max_output_tokens=tokens, on_overflow="error")
-    batch = (service or get_llm_service()).generate_structured(prepared.request, FeedbackBatch)
+    try:
+        batch = (service or get_llm_service()).generate_structured(prepared.request, FeedbackBatch)
+    except LLMNotInMaterialError:
+        # Grading has already produced a score. A failure in this second,
+        # optional feedback call must not discard that score or its evidence.
+        valid_chunk_ids = {chunk.chunk_id for chunk in chunks}
+        for qid in active_ids:
+            result = result_by_id[qid]
+            if not result.get("feedback"):
+                result["feedback"] = (
+                    "Your answer has been graded, but additional feedback could not be generated "
+                    "from the available lecture material."
+                )
+            result["cited_chunks"] = [
+                chunk_id for chunk_id in (result.get("cited_chunks") or [])
+                if chunk_id in valid_chunk_ids
+            ]
+        return [result_by_id[qid] for qid in q_by_id]
     feedback_by_id = {item.question_id: item for item in batch.feedback}
     if set(feedback_by_id) != set(active_ids) or len(batch.feedback) != len(active_ids):
         raise ValueError("Feedback must contain exactly one entry for every answered question_id")

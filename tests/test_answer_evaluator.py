@@ -175,6 +175,30 @@ class TestShortAnswerGrading:
         assert outcome["ungraded"] == ["q2"]
 
 class TestFeedbackGeneration:
+    def test_not_in_material_preserves_grade_and_existing_feedback(self):
+        service = Mock()
+        service.generate_structured.side_effect = LLMNotInMaterialError("not covered")
+        graded = {"question_id": "q1", "score": 0.5, "feedback": "Partly correct. [chunk 1]",
+                  "cited_chunks": ["chunk 1", "missing"]}
+
+        output = generate_feedback([MCQ], {"q1": "A"}, [graded], CHUNKS, service=service)
+
+        assert output[0]["score"] == 0.5
+        assert output[0]["feedback"] == "Partly correct. [chunk 1]"
+        assert output[0]["cited_chunks"] == ["chunk 1"]
+        assert service.generate_structured.call_count == 1
+
+    def test_not_in_material_uses_neutral_fallback_when_grade_has_no_feedback(self):
+        service = Mock()
+        service.generate_structured.side_effect = LLMNotInMaterialError("not covered")
+        graded = {"question_id": "q1", "score": 1.0, "cited_chunks": ["missing", "chunk 1"]}
+
+        output = generate_feedback([MCQ], {"q1": "A"}, [graded], CHUNKS, service=service)
+
+        assert output[0]["score"] == 1.0
+        assert "additional feedback could not be generated" in output[0]["feedback"]
+        assert output[0]["cited_chunks"] == ["chunk 1"]
+
     def test_valid_feedback_returns_original_ids(self):
         reply = json.dumps({"feedback": [{"question_id": "q1", "feedback": "A is correct. [chunk_1]", "cited_chunks": ["chunk_1"]}]})
         service, client, _ = make_service([make_completion(reply)])
